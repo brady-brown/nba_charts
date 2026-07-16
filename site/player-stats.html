@@ -53,6 +53,13 @@
     .filters .form-group { flex: 1; min-width: 130px; }
     .filters .form-group.narrow { flex: 0 0 120px; }
     .count-label { color: var(--muted); font-size: 0.8rem; margin-bottom: 12px; }
+    .disp-toggle { display: inline-flex; border: 1px solid var(--line); border-radius: 8px;
+      overflow: hidden; background: var(--card); }
+    .disp-toggle button {
+      background: none; border: none; cursor: pointer; font-family: inherit;
+      font-size: .78rem; font-weight: 600; color: var(--muted); padding: 5px 12px;
+    }
+    .disp-toggle button.active { background: var(--t1); color: #fff; }
     /* Stat filter builder — stack conditions like "TS% >= 60" or "PPG >= 80th %ile" */
     .sf-wrap { margin: 4px 0 14px; }
     .sf-head { display: flex; align-items: center; gap: 10px; margin-bottom: 7px; }
@@ -137,7 +144,13 @@
     <div id="stat-filters"></div>
   </div>
 
-  <div class="tabs grp-tabs" id="grp-tabs"></div>
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+    <div class="tabs grp-tabs" id="grp-tabs"></div>
+    <div class="disp-toggle">
+      <button id="disp-val" class="active" onclick="setDisplay('val')">Values</button>
+      <button id="disp-pct" onclick="setDisplay('pct')">Percentile</button>
+    </div>
+  </div>
   <div class="count-label" id="count-label"></div>
 
   <div class="tbl-wrap">
@@ -159,6 +172,7 @@
 </div>
 
 <script src="js/common.js"></script>
+<script src="js/percentile.js"></script>
 <script src="js/zone-chart.js"></script>
 <script src="js/court.js"></script>
 <script src="js/player-card.js"></script>
@@ -177,6 +191,9 @@ const TOOLTIPS = {
   ortg: "Team points scored per 100 possessions with the player on the floor.",
   drtg: "Team points allowed per 100 possessions with the player on the floor.",
   netrtg: "On-court net rating (raw, not opponent-adjusted).",
+  resp:  "Points Responsible: of the points his team scores while he's on the floor, the share he scored or assisted. Teams sum past 100% — scorer and assister both get credit. Regular season only.",
+  resp_sc:  "The part of Resp% he scored himself.",
+  resp_ast: "The part of Resp% he created — the value of baskets he assisted.",
   pie:  "Player Impact Estimate: share of the game's total statistical production.",
   orapm: "Offensive RAPM: effect on team points scored per 100, adjusted for teammates and opponents.",
   drapm: "Defensive RAPM: effect on team points allowed per 100. Higher is better.",
@@ -224,7 +241,9 @@ const GROUPS = {
     { key: "ortg", label: "ORtg", dir: "desc", d: 1 },
     { key: "drtg", label: "DRtg", dir: "asc",  d: 1 },
     { key: "netrtg", label: "Net", dir: "desc", d: 1, signed: true },
-    { key: "pie",  label: "PIE",  dir: "desc", d: 1 },
+    { key: "resp",     label: "Resp%",  dir: "desc", d: 1, bold: true },
+    { key: "resp_sc",  label: "· Sc",   dir: "desc", d: 1 },
+    { key: "resp_ast", label: "· Ast",  dir: "desc", d: 1 },
   ]},
   impact: { label: "RAPM / Impact", cols: [
     { key: "poss",     label: "Poss",   dir: "desc", d: 0 },
@@ -250,23 +269,63 @@ const STAT_FILTER_GROUPS = [
                 ["drbp","DRB%"],["trbp","REB%"],["ortg","ORtg"],["drtg","DRtg"],
                 ["netrtg","Net Rtg"],["pie","PIE"]]],
   ["Impact",   [["rapm","RAPM"],["orapm","Off RAPM"],["drapm","Def RAPM"],
-                ["rapm_bp","RAPM+"],["onoff","On-Off"],["poss","Poss"]]],
+                ["rapm_bp","RAPM+"],["onoff","On-Off"],["poss","Poss"],
+                ["resp","Resp%"],["resp_sc","Resp scored"],["resp_ast","Resp assisted"]]],
 ];
 const STAT_LABEL = Object.fromEntries(
   STAT_FILTER_GROUPS.flatMap(([, o]) => o).map(([k, l]) => [k, l]));
 // Percent-typed keys are stored 0-1 but typed by humans as 0-100.
 const SF_PCT_KEYS = new Set(["fg","fg3","ft","efg","ts","par3","ftr"]);
-const SF_IMPACT_KEYS = new Set(["rapm","orapm","drapm","rapm_bp","onoff","poss"]);
+const SF_IMPACT_KEYS = new Set(["rapm","orapm","drapm","rapm_bp","onoff","poss",
+                                "resp","resp_sc","resp_ast"]);
 const SF_OPTIONS_HTML = `<option value="">Stat…</option>` + STAT_FILTER_GROUPS.map(
   ([grp, opts]) => `<option disabled>── ${grp} ──</option>` +
     opts.map(([k, l]) => `<option value="${k}">${l}</option>`).join("")).join("");
 const isPctOp = op => op === "pge" || op === "ple";
+
+// ── Percentile mode ────────────────────────────────────────────────────────
+// Pools are built from the FULL scope (not the filtered rows), so a percentile
+// means "vs every qualified player", stable as you filter. Counting/context
+// stats are excluded — a GP percentile is meaningless.
+const LOWER_BETTER = new Set(["tpg", "tovp", "drtg"]);
+const PCT_EXCLUDE  = new Set(["gp", "mpg", "poss"]);
+const PCT_MIN_GP = 15, PCT_MIN_MPG = 12;   // a real sample, not a 3-game cameo
+const pctQualified = r => (r.gp ?? 0) >= PCT_MIN_GP && (r.mpg ?? 0) >= PCT_MIN_MPG;
+const POOLS = {};                          // `${season}|${scope}` -> pools
+let curDisplay = "val";
+
+function pctKeys() {
+  const k = new Set();
+  Object.values(GROUPS).forEach(g => g.cols.forEach(c => {
+    if (!PCT_EXCLUDE.has(c.key) && !c.key.startsWith("_")) k.add(c.key);
+  }));
+  return [...k];
+}
+function ensurePools() {
+  const key = `${SEASON}|${curScope}`;
+  if (!POOLS[key]) POOLS[key] = Percentile.buildPools(allRows, pctKeys(), pctQualified);
+  return POOLS[key];
+}
+const pctFor = (key, val) =>
+  Percentile.rank(ensurePools()[key], val, !LOWER_BETTER.has(key));
+
+async function setDisplay(mode) {
+  if (mode === curDisplay) return;
+  curDisplay = mode;
+  document.getElementById("disp-val").classList.toggle("active", mode === "val");
+  document.getElementById("disp-pct").classList.toggle("active", mode === "pct");
+  if (mode === "pct" && NEEDS_IMPACT.has(curGroup)) await ensureImpact();
+  render();
+}
 
 let allRows = [], META = null;
 let sortCol = "ppg", sortDir = "desc";
 let SEASON = null, curScope = "reg", curGroup = "box";
 let handlersBound = false, _currentRows = [];
 const IMPACT_CACHE = {};   // keyed by season — lazily fetched, merged by player id
+// Groups whose columns come from player-impact.json (RAPM + resp%), so opening
+// them has to pull that file in first.
+const NEEDS_IMPACT = new Set(["advanced", "impact"]);
 const RENDER_CHUNK = 60;
 let _rendered = 0, _io = null;
 
@@ -318,7 +377,7 @@ async function setGroup(key, btn) {
   curGroup = key;
   [...document.getElementById("grp-tabs").children].forEach(b => b.classList.remove("active"));
   btn.classList.add("active");
-  if (key === "impact") await ensureImpact();      // only fetch RAPM when needed
+  if (NEEDS_IMPACT.has(key)) await ensureImpact();   // Advanced needs resp%, Impact needs RAPM
   if (!activeCols().some(c => c.key === sortCol)) {
     sortCol = key === "impact" ? "rapm" : "ppg"; sortDir = "desc";
   }
@@ -337,8 +396,8 @@ async function ensureImpact() {
   allRows.forEach(r => {
     const i = map[r.id];
     if (!i) return;
-    ["poss","orapm","drapm","rapm","orapm_bp","drapm_bp","rapm_bp","non","noff","onoff"]
-      .forEach(k => r[k] = i[k]);
+    ["poss","orapm","drapm","rapm","orapm_bp","drapm_bp","rapm_bp","non","noff","onoff",
+     "resp","resp_sc","resp_ast"].forEach(k => r[k] = i[k]);
   });
 }
 
@@ -352,6 +411,7 @@ async function reload() {
   }
   allRows = data.players;
   META = data.meta;
+  delete POOLS[`${SEASON}|${curScope}`];   // rebuilt lazily against the new rows
 
   fillSelect("conf-sel", [...new Set(allRows.map(r => r.conf).filter(Boolean))].sort(), "All conferences");
   fillSelect("pos-sel",  [...new Set(allRows.map(r => r.pos).filter(Boolean))].sort(),  "All positions");
@@ -367,7 +427,7 @@ async function reload() {
     ensureStatFilterRow();
     handlersBound = true;
   }
-  if (curGroup === "impact") await ensureImpact();
+  if (NEEDS_IMPACT.has(curGroup)) await ensureImpact();
   renderHead(); render(); buildFooter();
 }
 
@@ -513,6 +573,12 @@ function rowHTML(r, i) {
     if (c.key === "t")     return `<td class="logo-inline" style="color:var(--muted)"><img loading="lazy" decoding="async" src="${logoUrl(r.tid)}" onerror="this.style.display='none'">${r.t ?? "—"}</td>`;
     if (c.key === "pos")   return `<td style="color:var(--muted)">${r.pos ?? "—"}</td>`;
     const v = r[c.key];
+    if (curDisplay === "pct" && !PCT_EXCLUDE.has(c.key)) {
+      const p = pctFor(c.key, v);
+      const { bg, fg } = Percentile.color(p);
+      const w = c.bold ? "800" : "600";
+      return `<td class="num" style="background:${bg};color:${fg};font-weight:${w}">${Percentile.label(p)}</td>`;
+    }
     const cc = c.signed ? cls(v) : "";
     const style = c.bold ? ' style="font-weight:800"' : "";
     return `<td class="num ${cc}"${style}>${fmtVal(r, c)}</td>`;

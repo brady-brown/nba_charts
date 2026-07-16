@@ -60,6 +60,13 @@
     .filters .form-group { flex: 1; min-width: 140px; }
     .filters .form-group.narrow { flex: 0 0 118px; }
     .count-label { color: var(--muted); font-size: 0.8rem; margin-bottom: 10px; }
+    .disp-toggle { display: inline-flex; border: 1px solid var(--line); border-radius: 8px;
+      overflow: hidden; background: var(--card); }
+    .disp-toggle button {
+      background: none; border: none; cursor: pointer; font-family: inherit;
+      font-size: .78rem; font-weight: 600; color: var(--muted); padding: 5px 12px;
+    }
+    .disp-toggle button.active { background: var(--t1); color: #fff; }
     .team-head { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
     .team-head img { width: 38px; height: 38px; object-fit: contain; }
     .team-head .nm { font-size: 1.15rem; font-weight: 700; }
@@ -112,7 +119,13 @@
     </div>
   </div>
 
-  <div class="tabs size-tabs" id="size-tabs"></div>
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+    <div class="tabs size-tabs" id="size-tabs"></div>
+    <div class="disp-toggle">
+      <button id="disp-val" class="active" onclick="setDisplay('val')">Values</button>
+      <button id="disp-pct" onclick="setDisplay('pct')">Percentile</button>
+    </div>
+  </div>
   <div class="count-label" id="count-label"></div>
 
   <div class="tbl-wrap">
@@ -135,6 +148,7 @@
 </div>
 
 <script src="js/common.js"></script>
+<script src="js/percentile.js"></script>
 <script src="js/zone-chart.js"></script>
 <script src="js/court.js"></script>
 <script src="js/player-card.js"></script>
@@ -158,6 +172,27 @@ const COLS = [
   { key: "STL_100", label: "STL", dir: "desc", d: 1, tip: "Steals per 100 opponent possessions." },
   { key: "BLK_100", label: "BLK", dir: "desc", d: 1, tip: "Blocks per 100 opponent possessions." },
 ];
+
+// ── Percentile mode ────────────────────────────────────────────────────────
+// Pools come from the BUILD (lineup-index.json), not from this page: we only
+// hold one team's file, so a league-wide rank has to be precomputed. They're 101
+// breakpoints per stat per size per scope, which Percentile.rank searches
+// directly — so "82nd" means vs every N-man unit in the league, not vs OKC's.
+const LOWER_BETTER = new Set(["DRtg", "TOV_100"]);
+const PCT_EXCLUDE  = new Set(["Poss", "Mins", "OffPoss", "OffNetRtg", "Pace"]);
+let curDisplay = "val";
+
+const poolFor = key => INDEX?.pools?.[curScope]?.[curSize]?.[key] || null;
+const pctFor = (key, val) =>
+  Percentile.rank(poolFor(key), val, !LOWER_BETTER.has(key));
+
+function setDisplay(mode) {
+  if (mode === curDisplay) return;
+  curDisplay = mode;
+  document.getElementById("disp-val").classList.toggle("active", mode === "val");
+  document.getElementById("disp-pct").classList.toggle("active", mode === "pct");
+  render();
+}
 
 let INDEX = null;
 const TEAM_CACHE = {};
@@ -333,6 +368,13 @@ function render() {
     if (c.key === "_rk")  return `<td class="rk">${i + 1}</td>`;
     if (c.combo)          return `<td class="combo">${playersCell(r)}</td>`;
     const v = r[c.key];
+    if (curDisplay === "pct" && !PCT_EXCLUDE.has(c.key) && poolFor(c.key)) {
+      const pp = pctFor(c.key, v);
+      const { bg, fg } = Percentile.color(pp);
+      const w = c.bold ? "700" : "600";
+      const gc = c.grp ? "grp " : "";
+      return `<td class="${gc}num" style="background:${bg};color:${fg};font-weight:${w}">${Percentile.label(pp)}</td>`;
+    }
     const cc = [c.grp ? "grp" : "", "num", c.signed ? cls(v) : ""].filter(Boolean).join(" ");
     const style = c.bold ? ' style="font-weight:700"' : "";
     const txt = v == null ? "—" : (c.signed ? sgn(v, c.d) : Number(v).toFixed(c.d ?? 1));

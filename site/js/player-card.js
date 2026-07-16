@@ -67,7 +67,10 @@ const PlayerCard = (function () {
     border-bottom:1px solid var(--line2); }
   .pcx-r:last-child { border-bottom:none; }
   .pcx-k { font-size:.78rem; color:var(--muted); }
-  .pcx-v { font-size:.86rem; font-weight:600; font-variant-numeric:tabular-nums; }
+  .pcx-v { font-size:.86rem; font-weight:600; font-variant-numeric:tabular-nums;
+    display:flex; align-items:center; gap:8px; }
+  .pcx-pct { font-size:.66rem; font-weight:700; padding:1px 6px; border-radius:20px;
+    min-width:34px; text-align:center; color:var(--muted); }
   .pcx-charts { padding:8px 24px 22px; }
   .pcx-cg { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
   @media (max-width:700px){ .pcx-cg, .pcx-stats { grid-template-columns:1fr; }
@@ -126,7 +129,35 @@ const PlayerCard = (function () {
 
   const n1 = v => v == null ? "—" : Number(v).toFixed(1);
   const pc = v => v == null ? "—" : (v * 100).toFixed(1) + "%";
-  const row = (k, v) => `<div class="pcx-r"><span class="pcx-k">${k}</span><span class="pcx-v">${v}</span></div>`;
+
+  // ── Percentiles ─────────────────────────────────────────────────────────
+  // Same pool rules as the Player Stats table so the card can't disagree with
+  // the row you clicked: full scope, qualified players only.
+  const LOWER_BETTER = new Set(["tpg", "tovp", "drtg"]);
+  const PCT_MIN_GP = 15, PCT_MIN_MPG = 12;
+  const POOLS = {};
+  function pools(season, scope, rows) {
+    const key = `${season}|${scope}`;
+    if (!POOLS[key] && typeof Percentile !== "undefined") {
+      const keys = ["ppg","rpg","apg","spg","bpg","tpg","fgapg","fg3a",
+                    "ts","efg","fg","fg3","ft","usg","trbp","astp"];
+      POOLS[key] = Percentile.buildPools(rows, keys,
+        r => (r.gp ?? 0) >= PCT_MIN_GP && (r.mpg ?? 0) >= PCT_MIN_MPG);
+    }
+    return POOLS[key] || {};
+  }
+  let _pool = {};
+  function badge(key, val) {
+    if (typeof Percentile === "undefined" || !_pool[key]) return "";
+    const p = Percentile.rank(_pool[key], val, !LOWER_BETTER.has(key));
+    if (p == null) return "";
+    const { bg, fg } = Percentile.color(p);
+    return `<span class="pcx-pct" style="background:${bg};color:${fg === "inherit" ? "var(--muted)" : fg}">${Percentile.label(p)}</span>`;
+  }
+
+  const row = (k, v, key, raw) =>
+    `<div class="pcx-r"><span class="pcx-k">${k}</span>` +
+    `<span class="pcx-v">${badge(key, raw)}${v}</span></div>`;
 
   async function ensurePlayers(season, scope) {
     const key = `${season}|${scope}`;
@@ -172,6 +203,7 @@ const PlayerCard = (function () {
 
     const players = await ensurePlayers(season, scope);
     const p = players[playerId];
+    _pool = pools(season, scope, Object.values(players));
 
     if (!p) {
       // He didn't qualify for this scope's stats (min GP/MPG) — still show who he is.
@@ -197,13 +229,15 @@ const PlayerCard = (function () {
     ].map(([v, l]) => `<div><div class="pcx-bv">${v}</div><div class="pcx-bl">${l}</div></div>`).join("");
 
     document.getElementById("pcx-box").innerHTML =
-        row("PPG", n1(p.ppg)) + row("RPG", n1(p.rpg)) + row("APG", n1(p.apg))
-      + row("SPG", n1(p.spg)) + row("BPG", n1(p.bpg)) + row("TOV", n1(p.tpg))
-      + row("FGA", n1(p.fgapg)) + row("3PA", n1(p.fg3a));
+        row("PPG", n1(p.ppg), "ppg", p.ppg) + row("RPG", n1(p.rpg), "rpg", p.rpg)
+      + row("APG", n1(p.apg), "apg", p.apg) + row("SPG", n1(p.spg), "spg", p.spg)
+      + row("BPG", n1(p.bpg), "bpg", p.bpg) + row("TOV", n1(p.tpg), "tpg", p.tpg)
+      + row("FGA", n1(p.fgapg), "fgapg", p.fgapg) + row("3PA", n1(p.fg3a), "fg3a", p.fg3a);
     document.getElementById("pcx-adv").innerHTML =
-        row("TS%", pc(p.ts)) + row("eFG%", pc(p.efg)) + row("FG%", pc(p.fg))
-      + row("3P%", pc(p.fg3)) + row("FT%", pc(p.ft))
-      + row("USG%", n1(p.usg)) + row("TRB%", n1(p.trbp)) + row("AST%", n1(p.astp));
+        row("TS%", pc(p.ts), "ts", p.ts) + row("eFG%", pc(p.efg), "efg", p.efg)
+      + row("FG%", pc(p.fg), "fg", p.fg) + row("3P%", pc(p.fg3), "fg3", p.fg3)
+      + row("FT%", pc(p.ft), "ft", p.ft) + row("USG%", n1(p.usg), "usg", p.usg)
+      + row("TRB%", n1(p.trbp), "trbp", p.trbp) + row("AST%", n1(p.astp), "astp", p.astp);
 
     // ── Shot charts ──────────────────────────────────────────────────────
     const note = document.getElementById("pcx-note");

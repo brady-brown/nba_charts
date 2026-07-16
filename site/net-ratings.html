@@ -57,6 +57,13 @@
     .filters .form-group { flex: 1; min-width: 140px; }
     .filters .form-group.narrow { flex: 0 0 130px; }
     .count-label { color: var(--muted); font-size: 0.8rem; margin-bottom: 12px; }
+    .disp-toggle { display: inline-flex; border: 1px solid var(--line); border-radius: 8px;
+      overflow: hidden; background: var(--card); }
+    .disp-toggle button {
+      background: none; border: none; cursor: pointer; font-family: inherit;
+      font-size: .78rem; font-weight: 600; color: var(--muted); padding: 5px 12px;
+    }
+    .disp-toggle button.active { background: var(--t1); color: #fff; }
   </style>
 </head>
 <body>
@@ -90,7 +97,13 @@
     </div>
   </div>
 
-  <div class="tabs grp-tabs" id="grp-tabs"></div>
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+    <div class="tabs grp-tabs" id="grp-tabs"></div>
+    <div class="disp-toggle">
+      <button id="disp-val" class="active" onclick="setDisplay('val')">Values</button>
+      <button id="disp-pct" onclick="setDisplay('pct')">Percentile</button>
+    </div>
+  </div>
   <div class="count-label" id="count-label"></div>
 
   <div class="tbl-wrap">
@@ -113,6 +126,7 @@
 </div>
 
 <script src="js/common.js"></script>
+<script src="js/percentile.js"></script>
 <script>
 // Copy depends on the scope: the regular season is NOT opponent-adjusted (every
 // team plays a near-identical schedule, so adjusting moves teams by noise), while
@@ -198,6 +212,38 @@ const GROUPS = {
   ]},
 };
 
+// ── Percentile mode ────────────────────────────────────────────────────────
+// Pool is all 30 teams in the scope — no qualification gate needed. Defensive
+// and opponent-shooting stats invert: allowing less is better.
+const LOWER_BETTER = new Set(["def_eff", "opp_ppp", "tovp", "tpg",
+                              "opp_efg", "opp_fg3", "opp_par3", "opp_ftr"]);
+const PCT_EXCLUDE  = new Set(["rank", "off_rank", "def_rank", "games", "home_court"]);
+const POOLS = {};
+let curDisplay = "val";
+
+function pctKeys() {
+  const k = new Set();
+  Object.values(GROUPS).forEach(g => g.cols.forEach(c => {
+    if (!PCT_EXCLUDE.has(c.key) && !c.key.startsWith("_")) k.add(c.key);
+  }));
+  return [...k];
+}
+function ensurePools() {
+  const key = `${SEASON}|${curScope}`;
+  if (!POOLS[key]) POOLS[key] = Percentile.buildPools(allRows, pctKeys(), null);
+  return POOLS[key];
+}
+const pctFor = (key, val) =>
+  Percentile.rank(ensurePools()[key], val, !LOWER_BETTER.has(key));
+
+function setDisplay(mode) {
+  if (mode === curDisplay) return;
+  curDisplay = mode;
+  document.getElementById("disp-val").classList.toggle("active", mode === "val");
+  document.getElementById("disp-pct").classList.toggle("active", mode === "pct");
+  render();
+}
+
 let allRows = [], META = null;
 let sortCol = "net_eff", sortDir = "desc";
 let SEASON = null, curScope = "reg", curGroup = "efficiency";
@@ -273,6 +319,7 @@ async function reload() {
   }
   allRows = data.team_stats;
   META = data.meta;
+  delete POOLS[`${SEASON}|${curScope}`];
   document.getElementById("page-sub").innerHTML = isAdjusted() ? SUB_COPY.adjusted : SUB_COPY.raw;
 
   const confs = [...new Set(allRows.map(r => r.conf).filter(Boolean))].sort();
@@ -372,6 +419,12 @@ function render() {
     if (c.key === "conf" || c.key === "record")
       return `<td style="color:var(--muted)">${r[c.key] ?? "—"}</td>`;
     const v = r[c.key];
+    if (curDisplay === "pct" && !PCT_EXCLUDE.has(c.key)) {
+      const p = pctFor(c.key, v);
+      const { bg, fg } = Percentile.color(p);
+      const w = c.bold ? "800" : "600";
+      return `<td class="num" style="background:${bg};color:${fg};font-weight:${w}">${Percentile.label(p)}</td>`;
+    }
     const cls = c.signed ? (v > 0 ? "pos" : v < 0 ? "neg" : "") : "";
     const style = c.bold ? ' style="font-weight:800"' : "";
     return `<td class="num ${cls}"${style}>${fmtCell(r, c)}</td>`;

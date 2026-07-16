@@ -94,6 +94,49 @@ def build_impact(season_key: str, team_map: dict, *, min_poss_emit: int = 100,
             "non": rnd(r["ON_NET"], 1), "noff": rnd(r["OFF_NET"], 1), "onoff": rnd(r["ON_OFF"], 1),
         })
 
+    # ── Points Responsible ────────────────────────────────────────────────
+    # Shares player-impact.json because it has the same shape and the same
+    # constraint: it's solved from regular-season stints.
+    try:
+        from ingest import load_stints
+        from points_resp import compute_points_resp
+        stints, names = load_stints(season_key, "Regular Season")
+        if stints is not None and not stints.empty:
+            resp, cov = compute_points_resp(stints, names)
+            by_id = {r["id"]: r for r in resp}
+            for rec in records:
+                r = by_id.get(rec["id"])
+                if r:
+                    rec["resp"] = r["resp"]
+                    rec["resp_sc"] = r["scored_sh"]
+                    rec["resp_ast"] = r["ast_sh"]
+            print(f"    points-resp: {len(by_id)} players, "
+                  f"{cov['pct']}% of assists attributed")
+    except Exception as e:
+        print(f"  [warn] points-resp skipped: {e}")
+
+    # ── Points Responsible ────────────────────────────────────────────────
+    # Rides in player-impact.json because it has the same constraint as RAPM:
+    # it's solved from regular-season stints. The Player Stats page surfaces it
+    # under Advanced and pulls this file in to do it.
+    try:
+        from ingest import load_stints
+        from points_resp import compute_points_resp
+        stints, names = load_stints(season_key, "Regular Season")
+        if stints is not None and not stints.empty:
+            resp, cov = compute_points_resp(stints, names)
+            by_id = {r["id"]: r for r in resp}
+            for rec in records:
+                r = by_id.get(rec["id"])
+                if r:
+                    rec["resp"] = r["resp"]
+                    rec["resp_sc"] = r["scored_sh"]
+                    rec["resp_ast"] = r["ast_sh"]
+            print(f"    points-resp: {len(by_id)} players, "
+                  f"{cov['pct']}% of assists attributed")
+    except Exception as e:
+        print(f"  [warn] points-resp skipped: {e}")
+
     write_json({"players": records, "meta": _meta(season_key, n_players=len(records))},
                "player-impact.json", DATA_DIR / season_key)
     return records
@@ -231,8 +274,33 @@ def build_lineups(season_key: str, team_map: dict, *, refresh: bool = False):
 
     n_combos = sum(len(v) for s in by_scope.values() for t in s.values() for v in t.values())
     print(f"  lineups/{{slug}}.json           {len(teams)} teams, {n_combos:,} combos")
+
+    # League-wide percentile pools. The page only ever holds ONE team's file, so
+    # it can't build a league pool itself — and "90th percentile among your own
+    # team's units" is a much weaker statement than "vs every unit in the league".
+    # Ship 101 breakpoints (p0..p100) per stat per size per scope: Percentile.rank
+    # binary-searches them directly, and it's ~60KB instead of every raw value.
+    import numpy as _np
+    PCT_KEYS = ["NetRtg", "ORtg", "DRtg", "Diff",
+                "AST_100", "TOV_100", "REB_100", "STL_100", "BLK_100"]
+    pools: dict = {}
+    for scope, per_team in by_scope.items():
+        pools[scope] = {}
+        for size in map(str, SIZES_PUBLISHED):
+            rows = [r for t in per_team.values() for r in t.get(size, [])]
+            if len(rows) < 5:
+                continue
+            block = {}
+            for k in PCT_KEYS:
+                vals = sorted(r[k] for r in rows if r.get(k) is not None)
+                if len(vals) < 5:
+                    continue
+                block[k] = [round(float(v), 2) for v in
+                            _np.quantile(vals, _np.linspace(0, 1, 101))]
+            pools[scope][size] = block
+
     write_json({"teams": sorted(teams), "slugs": slugs, "sizes": list(SIZES_PUBLISHED),
-                "meta": _meta(season_key, n_teams=len(teams))},
+                "pools": pools, "meta": _meta(season_key, n_teams=len(teams))},
                "lineup-index.json", DATA_DIR / season_key)
 
 
