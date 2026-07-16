@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Team Stats | NBA Charts</title>
+  <link rel="stylesheet" href="css/style.css">
+  <meta name="theme-color" content="#F8FAFC">
+  <style>
+    .tbl-wrap { overflow-x: auto; border-radius: 14px; border: 1px solid var(--line); }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; white-space: nowrap; }
+    thead th {
+      background: var(--card2); color: var(--muted);
+      font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em;
+      padding: 10px 12px; border-bottom: 1px solid var(--line);
+      cursor: pointer; user-select: none; position: sticky; top: 0; z-index: 1;
+    }
+    thead th:hover { color: var(--ink); }
+    thead th.sort-asc::after  { content: " ↑"; color: var(--t1); }
+    thead th.sort-desc::after { content: " ↓"; color: var(--t1); }
+    @media (max-width: 700px) {
+      #team-table thead th:nth-child(-n+3),
+      #team-table tbody td:nth-child(-n+3) { position: sticky; z-index: 2; background: var(--bg); }
+      #team-table thead th:nth-child(-n+3) { z-index: 4; background: var(--card2); }
+      #team-table th:nth-child(1), #team-table td:nth-child(1) { left: 0; min-width: 30px; }
+      #team-table th:nth-child(2), #team-table td:nth-child(2) { left: 30px; }
+      #team-table th:nth-child(3), #team-table td:nth-child(3) { left: 60px; box-shadow: 1px 0 0 var(--line); }
+    }
+    tbody tr { border-bottom: 1px solid var(--line2); }
+    tbody tr:last-child { border-bottom: none; }
+    tbody tr:hover { background: var(--card2); }
+    tbody td { padding: 9px 12px; vertical-align: middle; }
+    td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    td.rk  { color: var(--muted); text-align: right; }
+    td.logo-cell img { width: 24px; height: 24px; object-fit: contain; display: block; }
+    td.team-name { font-weight: 700; }
+    .pos { color: var(--pos); font-weight: 700; }
+    .neg { color: var(--neg); font-weight: 700; }
+    .sub-rank { color: var(--muted); font-size: .8em; }
+    .top1-card {
+      display: flex; align-items: center; gap: 18px;
+      background: var(--card); border: 1px solid var(--line);
+      border-radius: 18px; padding: 18px 24px; margin-bottom: 16px;
+    }
+    .top1-card img { width: 52px; height: 52px; object-fit: contain; }
+    .tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+    .tabs button {
+      background: none; border: none; cursor: pointer; font-family: inherit;
+      font-size: .95rem; font-weight: 700; color: var(--muted); padding: 10px 18px;
+      border-bottom: 2px solid transparent; margin-bottom: -1px; transition: color .12s;
+    }
+    .tabs button:hover { color: var(--ink); }
+    .tabs button.active { color: var(--ink); border-bottom-color: var(--t1); }
+    .grp-tabs { margin: 14px 0 4px; }
+    .grp-tabs button { font-size: .82rem; padding: 6px 12px; border-bottom-width: 2px; }
+    .filters { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 14px; }
+    .filters .form-group { flex: 1; min-width: 140px; }
+    .filters .form-group.narrow { flex: 0 0 130px; }
+    .count-label { color: var(--muted); font-size: 0.8rem; margin-bottom: 12px; }
+  </style>
+</head>
+<body>
+
+<nav>
+  <a href="index.html" class="nav-brand">NBA Charts</a>
+</nav>
+
+<div class="container">
+
+  <h2>Team Stats</h2>
+  <p class="page-sub" id="page-sub"></p>
+
+  <div class="tabs" id="scope-tabs"></div>
+  <div style="border-bottom:1px solid var(--line);margin-bottom:18px"></div>
+
+  <div id="top1-card" class="top1-card" style="display:none"></div>
+
+  <div class="filters">
+    <div class="form-group narrow">
+      <label for="season-sel">Season</label>
+      <select id="season-sel"></select>
+    </div>
+    <div class="form-group">
+      <label for="search">Search team</label>
+      <input type="text" id="search" placeholder="e.g. Thunder">
+    </div>
+    <div class="form-group">
+      <label for="conf-sel">Conference</label>
+      <select id="conf-sel"><option value="">All conferences</option></select>
+    </div>
+  </div>
+
+  <div class="tabs grp-tabs" id="grp-tabs"></div>
+  <div class="count-label" id="count-label"></div>
+
+  <div class="tbl-wrap">
+    <table id="team-table">
+      <thead id="team-head"></thead>
+      <tbody id="team-body"></tbody>
+    </table>
+  </div>
+
+  <p class="caption" id="footer-cap" style="margin-top:10px"></p>
+  <p class="caption">
+    Def is points allowed per 100 — lower is better. In the regular season these are raw per-100
+    ratings (no opponent adjustment), so SOS and home-court aren't shown; the playoffs scope adds
+    them alongside opponent-adjusted Off/Def. Four factors: eFG%, turnover rate,
+    offensive/defensive rebound %, and free-throw rate.
+  </p>
+  <hr>
+  <p class="caption">NBA analytics. Data via nba_api.</p>
+
+</div>
+
+<script src="js/common.js"></script>
+<script>
+// Copy depends on the scope: the regular season is NOT opponent-adjusted (every
+// team plays a near-identical schedule, so adjusting moves teams by noise), while
+// the playoffs are. Saying otherwise would be a lie on the page.
+const SUB_COPY = {
+  raw: `Box, shooting and four-factor stats for every NBA team. Regular-season ratings are
+        <strong>raw</strong> points scored and allowed per 100 possessions — no opponent adjustment,
+        because every team plays a near-identical schedule (the strength-of-schedule spread is
+        under a point). Click any column to sort.`,
+  adjusted: `Box, shooting and four-factor stats for every NBA team. Playoff ratings ARE
+        <strong>opponent-adjusted</strong>: a possession-weighted ridge regression solves each team's
+        offensive and defensive strength simultaneously, since who you face in a playoff run
+        genuinely differs. Ratings are re-solved within this scope. Click any column to sort.`,
+};
+
+const TOOLTIPS = {
+  net_eff: "Adjusted Net Rating: points per 100 possessions a team outscores an average opponent by, on a neutral floor.",
+  off_eff: "Adjusted offensive rating: points scored per 100 vs. an average defense. Higher is better.",
+  def_eff: "Adjusted defensive rating: points allowed per 100 vs. an average offense. Lower is better.",
+  sos:     "Strength of schedule: average Net Rating of the opponents faced. Shown for context — regular-season ratings are NOT adjusted for it, because the spread is under a point.",
+  pace:    "Possessions per game.",
+  home_court: "Estimated home-court margin (points per 100), shared league-wide by the model.",
+  ppp:     "Raw points scored per 100 possessions (not opponent-adjusted).",
+  opp_ppp: "Raw points allowed per 100 possessions (not opponent-adjusted).",
+  efg:     "Effective FG%: field goal % adjusted for threes being worth more.",
+  ts:      "True Shooting %: points per shooting possession, including free throws.",
+  par3:    "3-point attempt rate: share of field goal attempts taken from three.",
+  ftr:     "Free throw rate: FTA per FGA.",
+  tovp:    "Turnover rate: turnovers per 100 possessions. Lower is better.",
+  opp_tovp:"Turnovers forced per 100 opponent possessions. Higher is better.",
+  orbp:    "Offensive rebound %: share of available offensive boards secured.",
+  drbp:    "Defensive rebound %: share of available defensive boards secured.",
+  astp:    "Assist %: share of made field goals that were assisted.",
+  ast_to:  "Assist-to-turnover ratio.",
+};
+
+// Column groups keep 39 fields readable. key/label/dir + optional fmt & rank col.
+const IDENT = [
+  { key: "rank", label: "Rk", dir: "asc", ident: true },
+  { key: "_logo", label: "", ident: true },
+  { key: "team", label: "Team", dir: "asc", ident: true },
+  { key: "conf", label: "Conf", dir: "asc", ident: true },
+  { key: "record", label: "Record", ident: true },
+];
+const GROUPS = {
+  efficiency: { label: "Efficiency", cols: [
+    { key: "net_eff", label: "Net", dir: "desc", d: 1, signed: true, bold: true },
+    { key: "off_eff", label: "Off", dir: "desc", d: 1, rank: "off_rank" },
+    { key: "def_eff", label: "Def", dir: "asc",  d: 1, rank: "def_rank" },
+    { key: "sos",     label: "SOS", dir: "desc", d: 1, signed: true, adjOnly: true },
+    { key: "pace",    label: "Pace", dir: "desc", d: 1 },
+    { key: "home_court", label: "Home", dir: "desc", d: 1, signed: true, adjOnly: true },
+    { key: "ppp",     label: "Raw Off", dir: "desc", d: 1, adjOnly: true },
+    { key: "opp_ppp", label: "Raw Def", dir: "asc",  d: 1, adjOnly: true },
+  ]},
+  box: { label: "Box", cols: [
+    { key: "ppg", label: "PPG", dir: "desc", d: 1 },
+    { key: "rpg", label: "RPG", dir: "desc", d: 1 },
+    { key: "apg", label: "APG", dir: "desc", d: 1 },
+    { key: "spg", label: "SPG", dir: "desc", d: 1 },
+    { key: "bpg", label: "BPG", dir: "desc", d: 1 },
+    { key: "tpg", label: "TOV", dir: "asc",  d: 1 },
+    { key: "ast_to", label: "AST/TO", dir: "desc", d: 2 },
+  ]},
+  shooting: { label: "Shooting", cols: [
+    { key: "fg",   label: "FG%",  dir: "desc", pct: true },
+    { key: "fg3",  label: "3P%",  dir: "desc", pct: true },
+    { key: "ft",   label: "FT%",  dir: "desc", pct: true },
+    { key: "efg",  label: "eFG%", dir: "desc", pct: true },
+    { key: "ts",   label: "TS%",  dir: "desc", pct: true },
+    { key: "par3", label: "3PAr", dir: "desc", pct: true },
+    { key: "ftr",  label: "FTr",  dir: "desc", pct: true },
+  ]},
+  factors: { label: "Four Factors", cols: [
+    { key: "efg",      label: "eFG%",    dir: "desc", pct: true },
+    { key: "tovp",     label: "TOV%",    dir: "asc",  d: 1 },
+    { key: "orbp",     label: "ORB%",    dir: "desc", d: 1 },
+    { key: "ftr",      label: "FTr",     dir: "desc", pct: true },
+    { key: "opp_efg",  label: "Opp eFG%", dir: "asc", pct: true },
+    { key: "opp_tovp", label: "Opp TOV%", dir: "desc", d: 1 },
+    { key: "drbp",     label: "DRB%",    dir: "desc", d: 1 },
+    { key: "opp_ftr",  label: "Opp FTr", dir: "asc",  pct: true },
+  ]},
+};
+
+let allRows = [], META = null;
+let sortCol = "net_eff", sortDir = "desc";
+let SEASON = null, curScope = "reg", curGroup = "efficiency";
+let handlersBound = false;
+
+function isAdjusted() { return META?.adjusted === true; }
+function activeCols() {
+  // Raw Off/Def are identical to Off/Def when the scope isn't adjusted — showing
+  // both would just be the same number twice.
+  return [...IDENT, ...GROUPS[curGroup].cols.filter(c => !c.adjOnly || isAdjusted())];
+}
+
+async function init() {
+  const seasons = await loadJSON("data/seasons.json").catch(() => null);
+  const sSel = document.getElementById("season-sel");
+  if (seasons?.length) {
+    seasons.forEach(s => {
+      const o = document.createElement("option");
+      o.value = s; o.textContent = seasonLabel(s);
+      sSel.appendChild(o);
+    });
+    SEASON = seasons[0];
+  } else { SEASON = "2025-26"; }
+  sSel.value = SEASON;
+  sSel.addEventListener("change", () => { SEASON = sSel.value; reload(); });
+
+  // Scope tabs come from the shared SCOPES list in common.js.
+  const st = document.getElementById("scope-tabs");
+  SCOPES.forEach(s => {
+    const b = document.createElement("button");
+    b.textContent = s.label;
+    b.className = s.key === curScope ? "active" : "";
+    b.onclick = () => setScope(s.key, b);
+    st.appendChild(b);
+  });
+  const gt = document.getElementById("grp-tabs");
+  Object.entries(GROUPS).forEach(([k, g]) => {
+    const b = document.createElement("button");
+    b.textContent = g.label;
+    b.className = k === curGroup ? "active" : "";
+    b.onclick = () => setGroup(k, b);
+    gt.appendChild(b);
+  });
+
+  await reload();
+}
+
+function setScope(key, btn) {
+  if (key === curScope) return;
+  curScope = key;
+  [...document.getElementById("scope-tabs").children].forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+  reload();
+}
+function setGroup(key, btn) {
+  if (key === curGroup) return;
+  curGroup = key;
+  [...document.getElementById("grp-tabs").children].forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+  // Sorting by a column that just disappeared would look broken — fall back.
+  if (!activeCols().some(c => c.key === sortCol)) { sortCol = "rank"; sortDir = "asc"; }
+  renderHead(); render();
+}
+
+async function reload() {
+  document.getElementById("count-label").textContent = "Loading…";
+  const data = await loadJSON(`data/${SEASON}/team-stats${scopeSuffix(curScope)}.json`);
+  if (!data?.team_stats) {
+    document.getElementById("count-label").textContent = "Team stats not found for this scope.";
+    document.getElementById("team-body").innerHTML = "";
+    document.getElementById("top1-card").style.display = "none";
+    return;
+  }
+  allRows = data.team_stats;
+  META = data.meta;
+  document.getElementById("page-sub").innerHTML = isAdjusted() ? SUB_COPY.adjusted : SUB_COPY.raw;
+
+  const confs = [...new Set(allRows.map(r => r.conf).filter(Boolean))].sort();
+  const sel = document.getElementById("conf-sel");
+  const cur = sel.value;
+  sel.innerHTML = '<option value="">All conferences</option>';
+  confs.forEach(c => { const o = document.createElement("option"); o.value = o.textContent = c; sel.appendChild(o); });
+  if (confs.includes(cur)) sel.value = cur;
+
+  if (!handlersBound) {
+    ["search", "conf-sel"].forEach(id =>
+      document.getElementById(id).addEventListener("input", render));
+    handlersBound = true;
+  }
+  renderHead();
+  render();
+  buildFooter();
+}
+
+function renderHead() {
+  const head = document.getElementById("team-head");
+  head.innerHTML = "<tr>" + activeCols().map(c => {
+    const sortable = c.key !== "_logo" && c.key !== "record";
+    const cls = c.key === sortCol ? (sortDir === "asc" ? "sort-asc" : "sort-desc") : "";
+    const tip = TOOLTIPS[c.key] ? ` title="${TOOLTIPS[c.key]}"` : "";
+    return `<th class="${cls}"${sortable ? ` data-col="${c.key}" data-dir="${c.dir || "desc"}"` : ""}${tip}>${c.label}</th>`;
+  }).join("") + "</tr>";
+
+  head.querySelectorAll("th[data-col]").forEach(th => {
+    th.addEventListener("click", () => {
+      const col = th.dataset.col;
+      if (sortCol === col) sortDir = sortDir === "asc" ? "desc" : "asc";
+      else { sortCol = col; sortDir = th.dataset.dir || "desc"; }
+      renderHead(); render();
+    });
+  });
+}
+
+function filtered() {
+  const search = document.getElementById("search").value.toLowerCase().trim();
+  const conf   = document.getElementById("conf-sel").value;
+  return allRows.filter(r =>
+    (!search || r.team?.toLowerCase().includes(search)) &&
+    (!conf || r.conf === conf));
+}
+
+function sorted(rows) {
+  return [...rows].sort((a, b) => {
+    const av = a[sortCol], bv = b[sortCol];
+    if (av == null && bv == null) return 0;
+    if (av == null) return 1;
+    if (bv == null) return -1;
+    const cmp = typeof av === "string" ? av.localeCompare(bv) : av - bv;
+    return sortDir === "asc" ? cmp : -cmp;
+  });
+}
+
+function fmtCell(r, c) {
+  const v = r[c.key];
+  if (v == null) return "—";
+  let s;
+  if (c.pct) s = (v * 100).toFixed(1);
+  else if (c.signed) s = (v >= 0 ? "+" : "-") + Math.abs(v).toFixed(c.d ?? 1);
+  else s = Number(v).toFixed(c.d ?? 1);
+  if (c.rank && r[c.rank] != null) s += ` <span class="sub-rank">#${r[c.rank]}</span>`;
+  return s;
+}
+
+function render() {
+  const rows = sorted(filtered());
+  document.getElementById("count-label").textContent = `${rows.length} of ${allRows.length} teams`;
+
+  const card = document.getElementById("top1-card");
+  const nr = allRows.find(r => r.rank === 1) || allRows[0];
+  if (nr) {
+    card.style.display = "flex";
+    const scopeLabel = SCOPES.find(s => s.key === curScope)?.label ?? "";
+    card.innerHTML = `
+      <img src="${logoUrl(nr.team_id)}" alt="${nr.team}" onerror="this.style.opacity=0">
+      <div style="flex:1">
+        <div style="color:var(--muted);font-size:.74rem;letter-spacing:.08em;font-weight:700">#1 NET RATING · ${scopeLabel.toUpperCase()}</div>
+        <div style="font-size:1.3rem;font-weight:900">${nr.team}</div>
+        <div style="color:var(--muted);font-size:.85rem">${nr.record ?? ""} · ${nr.conf ?? ""} · ${nr.games ?? 0} games</div>
+      </div>
+      <div style="text-align:right">
+        <div style="font-size:2rem;font-weight:900;color:${nr.net_eff >= 0 ? 'var(--pos)' : 'var(--neg)'}">${(nr.net_eff >= 0 ? "+" : "-") + Math.abs(nr.net_eff).toFixed(1)}</div>
+        <div style="color:var(--muted);font-size:.74rem;letter-spacing:.06em;font-weight:700">NET / 100</div>
+      </div>`;
+  } else { card.style.display = "none"; }
+
+  const cols = activeCols();
+  document.getElementById("team-body").innerHTML = rows.map(r => "<tr>" + cols.map(c => {
+    if (c.key === "_logo")
+      return `<td class="logo-cell"><img loading="lazy" src="${logoUrl(r.team_id)}" alt="" onerror="this.style.opacity=0"></td>`;
+    if (c.key === "rank")   return `<td class="rk num">${r.rank ?? "—"}</td>`;
+    if (c.key === "team")   return `<td class="team-name">${r.team}</td>`;
+    if (c.key === "conf" || c.key === "record")
+      return `<td style="color:var(--muted)">${r[c.key] ?? "—"}</td>`;
+    const v = r[c.key];
+    const cls = c.signed ? (v > 0 ? "pos" : v < 0 ? "neg" : "") : "";
+    const style = c.bold ? ' style="font-weight:800"' : "";
+    return `<td class="num ${cls}"${style}>${fmtCell(r, c)}</td>`;
+  }).join("") + "</tr>").join("");
+}
+
+function buildFooter() {
+  if (!META) return;
+  document.getElementById("footer-cap").textContent =
+    `${seasonLabel(SEASON)} · ${SCOPES.find(s => s.key === curScope)?.label} · ${allRows.length} teams`
+    + (META.built_at ? ` · built ${String(META.built_at).slice(0, 10)}` : "");
+}
+
+document.addEventListener("DOMContentLoaded", init);
+</script>
+</body>
+</html>

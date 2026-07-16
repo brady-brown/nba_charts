@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NBA Charts</title>
+  <link rel="stylesheet" href="css/style.css">
+  <meta name="theme-color" content="#F8FAFC">
+</head>
+<body>
+
+<nav>
+  <a href="index.html" class="nav-brand">NBA Charts</a>
+</nav>
+
+<div class="container">
+
+  <div class="home-hero">
+    <div class="wordmark">NBA Charts</div>
+    <div class="tagline">Free and accessible NBA analytics</div>
+  </div>
+
+  <div class="feature-grid">
+    <a class="feature-card" href="net-ratings.html">
+      <div class="fc-title">Team Stats</div>
+      <div class="fc-desc">
+        Box, shooting and four-factor stats for every NBA team, plus opponent-adjusted
+        net ratings, pace and strength of schedule — re-solved for regular season,
+        playoffs, or all games.
+      </div>
+      <div class="fc-link">Browse Team Stats &rarr;</div>
+    </a>
+    <a class="feature-card" href="player-stats.html">
+      <div class="fc-title">Player Stats &amp; RAPM</div>
+      <div class="fc-desc">
+        Box score, advanced metrics, and Regularized Adjusted Plus-Minus — each player's
+        true effect on net efficiency, independent of the box score. Filter, sort, and
+        open a full card for any player.
+      </div>
+      <div class="fc-link">Explore Player Stats &rarr;</div>
+    </a>
+  </div>
+
+  <div style="color:var(--muted);font-size:.78rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;margin:8px 0 10px">
+    More tools
+  </div>
+  <div class="more-row">
+    <a class="more-card" href="lineup-stats.html">
+      <strong>Lineups</strong>
+      <span>1–5 man unit data per 100 possessions.</span>
+    </a>
+    <a class="more-card" href="onoff.html">
+      <strong>Lineup Builder</strong>
+      <span>Build any combination — on/off plus how opponents shoot against it.</span>
+    </a>
+    <a class="more-card" href="shot-charts.html">
+      <strong>Shot Charts</strong>
+      <span>Zone efficiency and shot density for any player or team.</span>
+    </a>
+  </div>
+
+  <hr>
+  <p class="caption">NBA analytics. Data via nba_api.</p>
+
+</div>
+
+<script src="js/common.js"></script>
+</body>
+</html>

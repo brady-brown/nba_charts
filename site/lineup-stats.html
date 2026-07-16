@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lineups | NBA Charts</title>
+  <link rel="stylesheet" href="css/style.css">
+  <meta name="theme-color" content="#F8FAFC">
+  <style>
+    .tbl-wrap { overflow-x: auto; border-radius: 12px; border: 1px solid var(--line);
+      background: var(--card); box-shadow: var(--shadow); }
+    table { width: 100%; border-collapse: collapse; font-size: 0.875rem; white-space: nowrap; }
+    thead th {
+      background: var(--card2); color: var(--muted);
+      font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: .05em;
+      padding: 9px 12px; border-bottom: 1px solid var(--line);
+      cursor: pointer; user-select: none; position: sticky; top: 0; z-index: 1;
+    }
+    thead th:hover { color: var(--ink); }
+    thead th.sort-asc::after  { content: " ↑"; color: var(--t1); }
+    thead th.sort-desc::after { content: " ↓"; color: var(--t1); }
+    thead th.grp, tbody td.grp { border-left: 1px solid var(--line); }
+    tbody tr { border-bottom: 1px solid var(--line2); }
+    tbody tr:last-child { border-bottom: none; }
+    tbody tr:hover { background: var(--card2); }
+    tbody td { padding: 7px 12px; vertical-align: middle; }
+    td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    td.rk  { color: var(--dim); text-align: right; }
+    .pos { color: var(--pos); font-weight: 600; }
+    .neg { color: var(--neg); font-weight: 600; }
+
+    /* Lineup cell: a face + name chip per player, each opening his card. */
+    td.combo { white-space: normal; min-width: 260px; padding: 5px 12px; }
+    .lu-players { display: flex; flex-wrap: wrap; gap: 3px 6px; align-items: center; }
+    .lu-p {
+      display: inline-flex; align-items: center; gap: 5px;
+      text-decoration: none; color: var(--ink);
+      background: var(--card2); border: 1px solid var(--line);
+      border-radius: 999px; padding: 1px 9px 1px 1px;
+      font-size: .78rem; font-weight: 600; line-height: 1.75;
+      transition: border-color .12s, background .12s, color .12s;
+    }
+    .lu-p:hover { border-color: var(--t1); background: #fff; color: var(--t1); }
+    .lu-p img {
+      width: 22px; height: 22px; border-radius: 50%; object-fit: cover;
+      object-position: top center; background: var(--line2); flex-shrink: 0;
+    }
+
+    .tabs { display: flex; gap: 2px; flex-wrap: wrap; }
+    .tabs button {
+      background: none; border: none; cursor: pointer; font-family: inherit;
+      font-size: .92rem; font-weight: 600; color: var(--muted); padding: 9px 16px;
+      border-bottom: 2px solid transparent; margin-bottom: -1px; transition: color .12s;
+    }
+    .tabs button:hover { color: var(--ink); }
+    .tabs button.active { color: var(--t1); border-bottom-color: var(--t1); }
+    .size-tabs { margin: 16px 0 6px; }
+    .size-tabs button { font-size: .8rem; padding: 5px 12px; }
+    .filters { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 6px; }
+    .filters .form-group { flex: 1; min-width: 140px; }
+    .filters .form-group.narrow { flex: 0 0 118px; }
+    .count-label { color: var(--muted); font-size: 0.8rem; margin-bottom: 10px; }
+    .team-head { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+    .team-head img { width: 38px; height: 38px; object-fit: contain; }
+    .team-head .nm { font-size: 1.15rem; font-weight: 700; }
+
+  </style>
+</head>
+<body>
+
+<nav>
+  <a href="index.html" class="nav-brand">NBA Charts</a>
+</nav>
+
+<div class="container">
+
+  <h2>Lineups</h2>
+  <p class="page-sub">
+    Every 1–5 man unit's on-court efficiency, per 100 possessions. Each stint is attributed to
+    all sub-combinations of the five players on the floor, so a <strong>1-man</strong> row is
+    exactly that player's on-court rating — and it matches his on/off on Player Stats by
+    construction, since both come from the same play-by-play stints. The <strong>Off</strong>
+    columns show how the team does with <em>none</em> of these players on the floor, and
+    <strong>Diff</strong> is the swing. Garbage time excluded; ratings are raw.
+  </p>
+
+  <div class="tabs" id="scope-tabs"></div>
+  <div style="border-bottom:1px solid var(--line);margin-bottom:20px"></div>
+
+  <div id="team-head" class="team-head" style="display:none"></div>
+
+  <div class="filters">
+    <div class="form-group narrow">
+      <label for="season-sel">Season</label>
+      <select id="season-sel"></select>
+    </div>
+    <div class="form-group">
+      <label for="team-sel">Team</label>
+      <select id="team-sel"></select>
+    </div>
+    <div class="form-group">
+      <label for="search">Search player</label>
+      <input type="text" id="search" placeholder="e.g. Caruso">
+    </div>
+    <div class="form-group narrow">
+      <label for="min-poss" title="Hide units below this many possessions together">Min poss</label>
+      <input type="number" id="min-poss" value="0" min="0" step="50">
+    </div>
+    <div class="form-group narrow">
+      <label for="min-mins" title="Hide units below this many minutes together">Min mins</label>
+      <input type="number" id="min-mins" value="0" min="0" step="10">
+    </div>
+  </div>
+
+  <div class="tabs size-tabs" id="size-tabs"></div>
+  <div class="count-label" id="count-label"></div>
+
+  <div class="tbl-wrap">
+    <table id="lu-table">
+      <thead><tr id="lu-head"></tr></thead>
+      <tbody id="lu-body"></tbody>
+    </table>
+  </div>
+
+  <p class="caption" id="footer-cap" style="margin-top:12px"></p>
+  <p class="caption">
+    Units only appear once they clear a minimum possession threshold that scales with the scope
+    (playoff thresholds are lower). Ratings are raw, not opponent-adjusted — NBA strength of
+    schedule is nearly identical across teams by season's end. AST/TOV/REB are per 100 of the
+    unit's own offensive possessions; STL/BLK are per 100 opponent possessions.
+  </p>
+  <hr>
+  <p class="caption">NBA analytics. Data via nba_api.</p>
+
+</div>
+
+<script src="js/common.js"></script>
+<script src="js/zone-chart.js"></script>
+<script src="js/court.js"></script>
+<script src="js/player-card.js"></script>
+<script>
+// Column defs: key / label / sort dir / decimals / hover text. `grp` starts a rule.
+const COLS = [
+  { key: "_rk",    label: "#",      plain: true },
+  { key: "Combo",  label: "Lineup", dir: "asc", combo: true, tip: "The players in this unit. Click a player for his card." },
+  { key: "Poss",   label: "Poss",   dir: "desc", d: 0, tip: "Possessions this unit played together — the sample size. Bigger is more reliable." },
+  { key: "Mins",   label: "Mins",   dir: "desc", d: 1, tip: "Total minutes this unit played together." },
+  { key: "NetRtg", label: "Net",    dir: "desc", d: 1, signed: true, bold: true, tip: "Points scored minus allowed per 100 possessions with this unit on the floor." },
+  { key: "ORtg",   label: "ORtg",   dir: "desc", d: 1, tip: "Points scored per 100 possessions. Higher is better." },
+  { key: "DRtg",   label: "DRtg",   dir: "asc",  d: 1, tip: "Points allowed per 100 possessions. Lower is better." },
+  { key: "Pace",   label: "Pace",   dir: "desc", d: 1, tip: "Possessions per 48 minutes with this unit on the floor." },
+  { key: "OffNetRtg", label: "Net (off)", dir: "desc", d: 1, signed: true, grp: true, tip: "Team net rating per 100 when NONE of these players are on the floor." },
+  { key: "OffPoss",   label: "Poss (off)", dir: "desc", d: 0, tip: "Possessions the team played without any of these players — the sample behind Net (off)." },
+  { key: "Diff",      label: "Diff", dir: "desc", d: 1, signed: true, bold: true, tip: "On minus Off — the unit's swing. For a 1-man row this equals his on/off." },
+  { key: "AST_100", label: "AST", dir: "desc", d: 1, grp: true, tip: "Assists per 100 of the unit's own offensive possessions." },
+  { key: "TOV_100", label: "TOV", dir: "asc",  d: 1, tip: "Turnovers per 100 of the unit's own offensive possessions. Lower is better." },
+  { key: "REB_100", label: "REB", dir: "desc", d: 1, tip: "Total rebounds (off + def) per 100 offensive possessions." },
+  { key: "STL_100", label: "STL", dir: "desc", d: 1, tip: "Steals per 100 opponent possessions." },
+  { key: "BLK_100", label: "BLK", dir: "desc", d: 1, tip: "Blocks per 100 opponent possessions." },
+];
+
+let INDEX = null;
+const TEAM_CACHE = {};
+let SEASON = null, curScope = "reg", curSize = "5", curSlug = null;
+let sortCol = "Poss", sortDir = "desc";
+let handlersBound = false;
+
+async function init() {
+  const seasons = await loadJSON("data/seasons.json").catch(() => null);
+  const sSel = document.getElementById("season-sel");
+  (seasons?.length ? seasons : ["2025-26"]).forEach(s => {
+    const o = document.createElement("option");
+    o.value = s; o.textContent = seasonLabel(s);
+    sSel.appendChild(o);
+  });
+  SEASON = seasons?.length ? seasons[0] : "2025-26";
+  sSel.value = SEASON;
+  sSel.addEventListener("change", () => { SEASON = sSel.value; curSlug = null; reload(); });
+
+  const st = document.getElementById("scope-tabs");
+  SCOPES.forEach(s => {
+    const b = document.createElement("button");
+    b.textContent = s.label;
+    b.className = s.key === curScope ? "active" : "";
+    b.onclick = () => setScope(s.key, b);
+    st.appendChild(b);
+  });
+  renderHead();
+  await reload();
+}
+
+function setScope(key, btn) {
+  if (key === curScope) return;
+  curScope = key;
+  [...document.getElementById("scope-tabs").children].forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+  render();
+}
+function setSize(key, btn) {
+  if (key === curSize) return;
+  curSize = key;
+  [...document.getElementById("size-tabs").children].forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+  render();
+}
+
+async function reload() {
+  document.getElementById("count-label").textContent = "Loading…";
+  INDEX = await loadJSON(`data/${SEASON}/lineup-index.json`);
+  if (!INDEX?.teams?.length) {
+    document.getElementById("count-label").textContent = "Lineup data not found for this season.";
+    document.getElementById("lu-body").innerHTML = "";
+    return;
+  }
+
+  const sizes = INDEX.sizes ?? [1, 2, 3, 5];
+  const gt = document.getElementById("size-tabs");
+  gt.innerHTML = "";
+  sizes.forEach(k => {
+    const b = document.createElement("button");
+    b.textContent = `${k}-Man`;
+    b.className = String(k) === curSize ? "active" : "";
+    b.onclick = () => setSize(String(k), b);
+    gt.appendChild(b);
+  });
+  if (!sizes.map(String).includes(curSize)) curSize = String(sizes[sizes.length - 1]);
+
+  const tSel = document.getElementById("team-sel");
+  const prev = tSel.value;
+  tSel.innerHTML = "";
+  INDEX.teams.forEach(t => {
+    const o = document.createElement("option");
+    o.value = o.textContent = t;
+    tSel.appendChild(o);
+  });
+  if (INDEX.teams.includes(prev)) tSel.value = prev;
+
+  if (!handlersBound) {
+    tSel.addEventListener("change", () => loadTeam(tSel.value));
+    ["search", "min-poss", "min-mins"].forEach(id =>
+      document.getElementById(id).addEventListener("input", render));
+    handlersBound = true;
+  }
+  await loadTeam(tSel.value);
+}
+
+async function loadTeam(team) {
+  const slug = INDEX?.slugs?.[team];
+  if (!slug) return;
+  curSlug = slug;
+  const key = `${SEASON}/${slug}`;
+  if (!TEAM_CACHE[key]) {
+    document.getElementById("count-label").textContent = "Loading…";
+    TEAM_CACHE[key] = await loadJSON(`data/${SEASON}/lineups/${slug}.json`);
+  }
+  render();
+  buildFooter();
+}
+
+const curTeam = () => TEAM_CACHE[`${SEASON}/${curSlug}`];
+function curData() { return curTeam()?.[curScope]?.[curSize] ?? []; }
+
+function renderHead() {
+  document.getElementById("lu-head").innerHTML = COLS.map(c => {
+    const cls = [c.grp ? "grp" : "", c.plain || c.combo ? "" : "num",
+                 c.key === sortCol ? (sortDir === "asc" ? "sort-asc" : "sort-desc") : ""]
+                .filter(Boolean).join(" ");
+    const sortable = !c.plain;
+    return `<th class="${cls}"${sortable ? ` data-col="${c.key}" data-dir="${c.dir || "desc"}"` : ""}`
+         + `${c.tip ? ` title="${c.tip}"` : ""}>${c.label}</th>`;
+  }).join("");
+  document.querySelectorAll("#lu-head th[data-col]").forEach(th => {
+    th.addEventListener("click", () => {
+      const col = th.dataset.col;
+      if (sortCol === col) sortDir = sortDir === "asc" ? "desc" : "asc";
+      else { sortCol = col; sortDir = th.dataset.dir || "desc"; }
+      renderHead(); render();
+    });
+  });
+}
+
+function filtered() {
+  const search = document.getElementById("search").value.toLowerCase().trim();
+  const minP = parseFloat(document.getElementById("min-poss").value) || 0;
+  const minM = parseFloat(document.getElementById("min-mins").value) || 0;
+  const roster = curTeam()?.roster ?? {};
+  return curData().filter(r =>
+    (r.Poss ?? 0) >= minP &&
+    (r.Mins ?? 0) >= minM &&
+    (!search || r.p.some(pid => (roster[pid] ?? "").toLowerCase().includes(search))));
+}
+
+function sorted(rows) {
+  return [...rows].sort((a, b) => {
+    const av = a[sortCol], bv = b[sortCol];
+    if (av == null && bv == null) return 0;
+    if (av == null) return 1;
+    if (bv == null) return -1;
+    const cmp = typeof av === "string" ? av.localeCompare(bv) : av - bv;
+    return sortDir === "asc" ? cmp : -cmp;
+  });
+}
+
+const sgn = (v, d = 1) => v == null ? "—" : (v >= 0 ? "+" : "-") + Math.abs(v).toFixed(d);
+const cls = v => v == null ? "" : v > 0 ? "pos" : v < 0 ? "neg" : "";
+
+function playersCell(r) {
+  const roster = curTeam()?.roster ?? {};
+  return `<div class="lu-players">` + r.p.map(pid => {
+    const n = roster[pid] ?? pid;
+    return `<a class="lu-p" href="#" onclick="openPlayer(${pid});return false" title="${n}">
+      <img loading="lazy" src="${playerUrl(pid)}" alt="" onerror="this.style.visibility='hidden'">${n}</a>`;
+  }).join("") + `</div>`;
+}
+
+function render() {
+  const d = curTeam();
+  const head = document.getElementById("team-head");
+  if (d) {
+    head.style.display = "flex";
+    head.innerHTML = `<img src="${logoUrl(d.team_id)}" alt="" onerror="this.style.opacity=0">
+      <div class="nm">${d.team}</div>`;
+  } else { head.style.display = "none"; }
+
+  const rows = sorted(filtered());
+  const scopeLabel = SCOPES.find(s => s.key === curScope)?.label ?? "";
+  const total = curData().length;
+  document.getElementById("count-label").textContent = total
+    ? `${rows.length} of ${total} ${curSize}-man unit${total === 1 ? "" : "s"} · ${scopeLabel}`
+    : `No ${curSize}-man units cleared the minimum possession threshold for ${scopeLabel}.`;
+
+  document.getElementById("lu-body").innerHTML = rows.map((r, i) => "<tr>" + COLS.map(c => {
+    if (c.key === "_rk")  return `<td class="rk">${i + 1}</td>`;
+    if (c.combo)          return `<td class="combo">${playersCell(r)}</td>`;
+    const v = r[c.key];
+    const cc = [c.grp ? "grp" : "", "num", c.signed ? cls(v) : ""].filter(Boolean).join(" ");
+    const style = c.bold ? ' style="font-weight:700"' : "";
+    const txt = v == null ? "—" : (c.signed ? sgn(v, c.d) : Number(v).toFixed(c.d ?? 1));
+    return `<td class="${cc}"${style}>${txt}</td>`;
+  }).join("") + "</tr>").join("");
+}
+
+function buildFooter() {
+  const m = INDEX?.meta;
+  document.getElementById("footer-cap").textContent =
+    `${seasonLabel(SEASON)} · ${INDEX?.teams?.length ?? 0} teams`
+    + (m?.built_at ? ` · built ${String(m.built_at).slice(0, 10)}` : "");
+}
+
+// Player card is the shared PlayerCard module — same modal on every page.
+function openPlayer(pid) {
+  const d = curTeam();
+  PlayerCard.open(pid, { season: SEASON, scope: curScope,
+                         name: d?.roster?.[pid], teamName: d?.team });
+}
+document.addEventListener("DOMContentLoaded", init);
+</script>
+</body>
+</html>

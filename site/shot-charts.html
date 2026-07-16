@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Shot Charts | NBA Charts</title>
+  <link rel="stylesheet" href="css/style.css">
+  <meta name="theme-color" content="#F8FAFC">
+  <style>
+    .tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+    .tabs button {
+      background: none; border: none; cursor: pointer; font-family: inherit;
+      font-size: .95rem; font-weight: 700; color: var(--muted); padding: 10px 18px;
+      border-bottom: 2px solid transparent; margin-bottom: -1px; transition: color .12s;
+    }
+    .tabs button:hover { color: var(--ink); }
+    .tabs button.active { color: var(--ink); border-bottom-color: var(--t1); }
+    .filters { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 18px; }
+    .filters .form-group { flex: 1; min-width: 150px; }
+    .filters .form-group.narrow { flex: 0 0 130px; }
+    .chart-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+    @media (max-width: 860px) { .chart-grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--card); border: 1px solid var(--line);
+      border-radius: 16px; padding: 16px 18px;
+    }
+    .card h3 { margin: 0 0 2px; font-size: 1rem; font-weight: 800; }
+    .card .sub { color: var(--muted); font-size: .8rem; margin-bottom: 10px; }
+    .status { color: var(--muted); font-size: .85rem; padding: 20px 0; }
+    .subject-head { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
+    .subject-head img { width: 46px; height: 46px; object-fit: contain; }
+    .subject-head img.head { border-radius: 50%; object-fit: cover; background: var(--card2); }
+    .subject-head .nm { font-size: 1.25rem; font-weight: 900; }
+    .subject-head .meta { color: var(--muted); font-size: .82rem; }
+    .legend { display: flex; align-items: center; gap: 8px; color: var(--muted);
+      font-size: .72rem; margin-top: 8px; }
+    .legend .bar { flex: 1; height: 8px; border-radius: 4px;
+      background: linear-gradient(90deg, rgb(122,0,0), rgb(192,57,43), rgb(232,216,184), rgb(39,174,96), rgb(10,74,37)); }
+  </style>
+</head>
+<body>
+
+<nav>
+  <a href="index.html" class="nav-brand">NBA Charts</a>
+</nav>
+
+<div class="container">
+
+  <h2>Shot Charts</h2>
+  <p class="page-sub">
+    Zone efficiency and shot density for any team or player. Each wedge is coloured by
+    <strong>FG% relative to the league average for that zone</strong> — so green means better
+    than the league shoots from there, not simply a high percentage. Restricted-area looks
+    green at 70% while a 40% mid-range can too. Zones with few attempts are left grey.
+  </p>
+
+  <div class="tabs" id="scope-tabs"></div>
+  <div style="border-bottom:1px solid var(--line);margin-bottom:18px"></div>
+
+  <div class="filters">
+    <div class="form-group narrow">
+      <label for="season-sel">Season</label>
+      <select id="season-sel"></select>
+    </div>
+    <div class="form-group">
+      <label for="team-sel">Team</label>
+      <select id="team-sel"></select>
+    </div>
+    <div class="form-group">
+      <label for="player-sel">Player</label>
+      <select id="player-sel"><option value="">Whole team</option></select>
+    </div>
+  </div>
+
+  <div id="subject-head" class="subject-head" style="display:none"></div>
+
+  <div class="chart-grid">
+    <div class="card">
+      <h3>Zone Efficiency</h3>
+      <div class="sub" id="zone-sub"></div>
+      <div id="zone-chart"></div>
+    </div>
+    <div class="card">
+      <h3>Shot Density</h3>
+      <div class="sub" id="density-sub"></div>
+      <div id="density-status" class="status"></div>
+      <div id="density-chart"></div>
+    </div>
+  </div>
+
+  <p class="caption" id="footer-cap" style="margin-top:14px"></p>
+  <p class="caption">
+    Zones follow a 14-wedge scheme on NBA geometry (23.75ft arc, 22ft corners). Heaves beyond
+    40ft are excluded. A player needs at least 30 attempts to appear in the dropdown.
+  </p>
+  <hr>
+  <p class="caption">NBA analytics. Data via nba_api.</p>
+
+</div>
+
+<script src="js/common.js"></script>
+<script src="js/zone-chart.js"></script>
+<script>
+let INDEX = null, SEASON = null, curScope = "reg", curSlug = null, curPlayer = "";
+const TEAM_CACHE = {};
+let handlersBound = false;
+
+async function init() {
+  const seasons = await loadJSON("data/seasons.json").catch(() => null);
+  const sSel = document.getElementById("season-sel");
+  if (seasons?.length) {
+    seasons.forEach(s => {
+      const o = document.createElement("option");
+      o.value = s; o.textContent = seasonLabel(s);
+      sSel.appendChild(o);
+    });
+    SEASON = seasons[0];
+  } else { SEASON = "2025-26"; }
+  sSel.value = SEASON;
+  sSel.addEventListener("change", () => { SEASON = sSel.value; curSlug = null; reload(); });
+
+  const st = document.getElementById("scope-tabs");
+  SCOPES.forEach(s => {
+    const b = document.createElement("button");
+    b.textContent = s.label;
+    b.className = s.key === curScope ? "active" : "";
+    b.onclick = () => setScope(s.key, b);
+    st.appendChild(b);
+  });
+  await reload();
+}
+
+function setScope(key, btn) {
+  if (key === curScope) return;
+  curScope = key;
+  [...document.getElementById("scope-tabs").children].forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+  reload();
+}
+
+async function reload() {
+  INDEX = await loadJSON(`data/${SEASON}/shots-index.json`);
+  const scope = INDEX?.scopes?.[curScope];
+  const tSel = document.getElementById("team-sel");
+  if (!scope?.teams?.length) {
+    document.getElementById("zone-chart").innerHTML =
+      `<div class="status">No shot data for this scope.</div>`;
+    document.getElementById("density-status").textContent = "";
+    document.getElementById("density-chart").innerHTML = "";
+    tSel.innerHTML = "";
+    return;
+  }
+
+  const prev = tSel.value;
+  tSel.innerHTML = "";
+  scope.teams.forEach(([name, slug, gp]) => {
+    const o = document.createElement("option");
+    o.value = slug; o.textContent = name;
+    tSel.appendChild(o);
+  });
+  // Keep the selected team across scope switches when they still have data.
+  tSel.value = scope.teams.some(t => t[1] === prev) ? prev
+             : (scope.teams.some(t => t[1] === curSlug) ? curSlug : scope.teams[0][1]);
+
+  if (!handlersBound) {
+    tSel.addEventListener("change", () => { curPlayer = ""; loadTeam(tSel.value); });
+    document.getElementById("player-sel").addEventListener("change", e => {
+      curPlayer = e.target.value; render();
+    });
+    handlersBound = true;
+  }
+  await loadTeam(tSel.value);
+}
+
+async function loadTeam(slug) {
+  curSlug = slug;
+  const key = `${SEASON}/${curScope}/${slug}`;
+  if (!TEAM_CACHE[key]) {
+    document.getElementById("density-status").textContent = "Loading…";
+    TEAM_CACHE[key] = await loadJSON(`data/${SEASON}/shots/${curScope}/${slug}.json`);
+  }
+  const d = TEAM_CACHE[key];
+
+  // Only players with a published zone chart (>= 30 FGA) are selectable.
+  const pSel = document.getElementById("player-sel");
+  const prev = curPlayer;
+  pSel.innerHTML = `<option value="">Whole team</option>`;
+  Object.keys(d?.player_zones ?? {}).sort().forEach(n => {
+    const o = document.createElement("option");
+    o.value = o.textContent = n;
+    pSel.appendChild(o);
+  });
+  curPlayer = (d?.player_zones && prev in d.player_zones) ? prev : "";
+  pSel.value = curPlayer;
+
+  render();
+}
+
+function render() {
+  const d = TEAM_CACHE[`${SEASON}/${curScope}/${curSlug}`];
+  if (!d) return;
+  const baselines = INDEX?.scopes?.[curScope]?.baselines;
+  const zones = INDEX?.zones;
+  const scopeLabel = SCOPES.find(s => s.key === curScope)?.label ?? "";
+
+  // Header
+  const head = document.getElementById("subject-head");
+  head.style.display = "flex";
+  head.innerHTML = curPlayer
+    ? `<img class="head" src="${playerUrl(playerIdFor(d, curPlayer))}" onerror="this.style.opacity=0">
+       <div><div class="nm">${curPlayer}</div>
+       <div class="meta">${d.team} · ${scopeLabel}</div></div>`
+    : `<img src="${logoUrl(d.team_id)}" onerror="this.style.opacity=0">
+       <div><div class="nm">${d.team}</div>
+       <div class="meta">${d.gp} games · ${scopeLabel}</div></div>`;
+
+  // Zone chart — precomputed server-side for the default views, so no client math.
+  const zoneData = curPlayer ? d.player_zones[curPlayer] : d.team_zones;
+  const att = zoneData.reduce((s, z) => s + z[2], 0);
+  const made = zoneData.reduce((s, z) => s + z[1], 0);
+  document.getElementById("zone-sub").textContent =
+    `${made}/${att} FG · ${att ? (made / att * 100).toFixed(1) : "—"}%`;
+  ZoneChart.render(document.getElementById("zone-chart"), zoneData,
+                   { zones, baselines, minAtt: 5 });
+
+  renderDensity(d, att);
+}
+
+// Density is the only thing needing Plotly, so it loads on demand (4.6MB).
+async function renderDensity(d, att) {
+  const status = document.getElementById("density-status");
+  const el = document.getElementById("density-chart");
+  document.getElementById("density-sub").textContent =
+    curPlayer ? `${att} attempts` : `${att} team attempts`;
+
+  const pi = curPlayer ? d.players.indexOf(curPlayer) : -1;
+  const xs = [], ys = [];
+  for (let i = 0; i < d.shots.length; i += 5) {
+    if (pi >= 0 && d.shots[i + 4] !== pi) continue;
+    xs.push(d.shots[i + 1] / 10);
+    ys.push(d.shots[i + 2] / 10);
+  }
+  if (!xs.length) { status.textContent = "No shots."; el.innerHTML = ""; return; }
+
+  status.textContent = "Loading chart…";
+  let Plotly;
+  try { Plotly = await ensurePlotly(); }
+  catch { status.textContent = "Chart library failed to load."; return; }
+  status.textContent = "";
+
+  const traces = [
+    // Plotly's built-in YlOrRd runs dark-red -> pale-yellow as z goes 0 -> 1,
+    // i.e. the reverse of the usual heat-map reading. Without reversescale the
+    // empty floor renders as the hottest colour and the rim as the coldest.
+    { type: "histogram2dcontour", x: xs, y: ys, colorscale: "YlOrRd", reversescale: true,
+      showscale: false, ncontours: 20, hoverinfo: "skip",
+      contours: { coloring: "fill", showlines: false },
+      xbins: { start: -25, end: 25, size: 2 }, ybins: { start: -5, end: 32, size: 2 }, zmin: 0 },
+    ...courtTraces("rgba(15,23,42,0.35)"),
+  ];
+  Plotly.react(el, traces, {
+    paper_bgcolor: "#FFFFFF", plot_bgcolor: "#FFFFFF",
+    height: 400, margin: { l: 10, r: 10, t: 10, b: 10 },
+    showlegend: false, dragmode: false,
+    xaxis: { range: [-26, 26], visible: false, scaleanchor: "y", scaleratio: 1, constrain: "domain" },
+    yaxis: { range: [-6, 32], visible: false, constrain: "domain" },
+  }, { displaylogo: false, staticPlot: true });
+}
+
+// NBA half-court outline in feet, hoop at the origin (matches LOC_X/LOC_Y).
+function courtTraces(lc) {
+  const S = [], ln = (x0, y0, x1, y1) => S.push({ x: [x0, x1], y: [y0, y1] });
+  const arcPts = (cx, cy, r, t0, t1, n = 80) => {
+    const x = [], y = [];
+    for (let i = 0; i < n; i++) {
+      const t = (t0 + (t1 - t0) * i / (n - 1)) * Math.PI / 180;
+      x.push(cx + r * Math.cos(t)); y.push(cy + r * Math.sin(t));
+    }
+    return { x, y };
+  };
+  const BASE = -5.25;                      // baseline, relative to the hoop
+  ln(-25, BASE, 25, BASE); ln(-25, BASE, -25, 32); ln(25, BASE, 25, 32);
+  ln(-3, -4.25, 3, -4.25);                 // backboard
+  S.push(arcPts(0, 0, 0.75, 0, 360));      // rim
+  S.push(arcPts(0, 0, 4, 0, 180));         // restricted area
+  ln(-8, BASE, -8, 13.75); ln(8, BASE, 8, 13.75); ln(-8, 13.75, 8, 13.75);  // paint (16ft)
+  S.push(arcPts(0, 13.75, 6, 0, 180));     // free-throw circle
+  const CORNER = 22, R3 = 23.75;
+  const junc = Math.sqrt(R3 * R3 - CORNER * CORNER);
+  const ang = Math.atan2(junc, CORNER) * 180 / Math.PI;
+  ln(-CORNER, BASE, -CORNER, junc); ln(CORNER, BASE, CORNER, junc);
+  S.push(arcPts(0, 0, R3, ang, 180 - ang));
+  return S.map(s => ({ type: "scatter", x: s.x, y: s.y, mode: "lines",
+                       line: { color: lc, width: 1.6 }, hoverinfo: "skip", showlegend: false }));
+}
+
+// players[] and player_ids[] are parallel arrays from the build.
+function playerIdFor(d, name) {
+  const i = d.players.indexOf(name);
+  return i >= 0 && d.player_ids ? d.player_ids[i] : 0;
+}
+document.addEventListener("DOMContentLoaded", init);
+</script>
+</body>
+</html>

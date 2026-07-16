@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Player Stats &amp; RAPM | NBA Charts</title>
+  <link rel="stylesheet" href="css/style.css">
+  <meta name="theme-color" content="#F8FAFC">
+  <style>
+    .tbl-wrap { overflow-x: auto; border-radius: 14px; border: 1px solid var(--line); }
+    table { width: 100%; border-collapse: collapse; font-size: 0.875rem; white-space: nowrap; }
+    thead th {
+      background: var(--card2); color: var(--muted);
+      font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em;
+      padding: 10px 12px; border-bottom: 1px solid var(--line);
+      cursor: pointer; user-select: none; position: sticky; top: 0; z-index: 1;
+    }
+    thead th:hover { color: var(--ink); }
+    thead th.sort-asc::after  { content: " ↑"; color: var(--t1); }
+    thead th.sort-desc::after { content: " ↓"; color: var(--t1); }
+    @media (max-width: 700px) {
+      #ps-table thead th:nth-child(-n+3), #ps-table tbody td:nth-child(-n+3) {
+        position: sticky; z-index: 2; background: var(--bg); }
+      #ps-table thead th:nth-child(-n+3) { z-index: 4; background: var(--card2); }
+      #ps-table th:nth-child(1), #ps-table td:nth-child(1) { left: 0;   min-width: 28px; }
+      #ps-table th:nth-child(2), #ps-table td:nth-child(2) { left: 28px; min-width: 30px; }
+      #ps-table th:nth-child(3), #ps-table td:nth-child(3) { left: 58px; box-shadow: 1px 0 0 var(--line); }
+      #ps-table td.player-name { max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
+    }
+    tbody tr { border-bottom: 1px solid var(--line2); cursor: pointer; }
+    tbody tr:last-child { border-bottom: none; }
+    tbody tr:hover { background: var(--card2); }
+    tbody td { padding: 8px 12px; vertical-align: middle; }
+    td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    td.rk  { color: var(--muted); text-align: right; }
+    td.head-cell img { width: 30px; height: 30px; object-fit: cover; border-radius: 50%;
+      background: var(--card2); display: block; }
+    td.player-name { font-weight: 700; }
+    td.logo-inline img { width: 18px; height: 18px; object-fit: contain; vertical-align: -3px; margin-right: 6px; }
+    .pos { color: var(--pos); font-weight: 700; }
+    .neg { color: var(--neg); font-weight: 700; }
+    .tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+    .tabs button {
+      background: none; border: none; cursor: pointer; font-family: inherit;
+      font-size: .95rem; font-weight: 700; color: var(--muted); padding: 10px 18px;
+      border-bottom: 2px solid transparent; margin-bottom: -1px; transition: color .12s;
+    }
+    .tabs button:hover { color: var(--ink); }
+    .tabs button.active { color: var(--ink); border-bottom-color: var(--t1); }
+    .grp-tabs { margin: 14px 0 4px; }
+    .grp-tabs button { font-size: .82rem; padding: 6px 12px; }
+    .filters { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 14px; }
+    .filters .form-group { flex: 1; min-width: 130px; }
+    .filters .form-group.narrow { flex: 0 0 120px; }
+    .count-label { color: var(--muted); font-size: 0.8rem; margin-bottom: 12px; }
+    /* Stat filter builder — stack conditions like "TS% >= 60" or "PPG >= 80th %ile" */
+    .sf-wrap { margin: 4px 0 14px; }
+    .sf-head { display: flex; align-items: center; gap: 10px; margin-bottom: 7px; }
+    .sf-head .lbl { font-size: 0.82rem; font-weight: 600; color: var(--muted);
+      text-transform: uppercase; letter-spacing: .04em; }
+    .sf-add {
+      background: var(--card); border: 1px dashed var(--line); color: var(--t1);
+      border-radius: 8px; padding: 4px 12px; font-family: inherit; font-size: .8rem;
+      font-weight: 600; cursor: pointer;
+    }
+    .sf-add:hover { border-color: var(--t1); border-style: solid; }
+    .sf-clear { background: none; border: none; color: var(--muted); cursor: pointer;
+      font-family: inherit; font-size: .78rem; text-decoration: underline; }
+    .sf-clear:hover { color: var(--neg); }
+    .stat-filter-row { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; max-width: 620px; }
+    .stat-filter-row .sf-stat { flex: 1; min-width: 0; }
+    .stat-filter-row .sf-op   { flex: 0 0 108px; }
+    .stat-filter-row .sf-val  { flex: 0 0 96px; }
+    .stat-filter-row select, .stat-filter-row input { padding: 7px 10px; font-size: .85rem; }
+    .sf-remove {
+      flex: 0 0 30px; height: 30px; border-radius: 8px; cursor: pointer;
+      background: var(--card); border: 1px solid var(--line); color: var(--muted);
+      font-size: .8rem; line-height: 1;
+    }
+    .sf-remove:hover { color: var(--neg); border-color: var(--neg); }
+
+  </style>
+</head>
+<body>
+
+<nav>
+  <a href="index.html" class="nav-brand">NBA Charts</a>
+</nav>
+
+<div class="container">
+
+  <h2>Player Stats &amp; RAPM</h2>
+  <p class="page-sub">
+    Box score, shooting, and advanced metrics for every NBA player, plus
+    <strong>RAPM</strong> (Regularized Adjusted Plus-Minus) — each player's effect on net
+    efficiency per 100 possessions, independent of the box score, solved across every
+    lineup combination and adjusted for teammates and opponents.
+    Click any column to sort, or any row for a full player card.
+  </p>
+
+  <div class="tabs" id="scope-tabs"></div>
+  <div style="border-bottom:1px solid var(--line);margin-bottom:18px"></div>
+
+  <div class="filters">
+    <div class="form-group narrow">
+      <label for="season-sel">Season</label>
+      <select id="season-sel"></select>
+    </div>
+    <div class="form-group">
+      <label for="search">Search player or team</label>
+      <input type="text" id="search" placeholder="e.g. Dončić or Thunder">
+    </div>
+    <div class="form-group">
+      <label for="conf-sel">Conference</label>
+      <select id="conf-sel"><option value="">All conferences</option></select>
+    </div>
+    <div class="form-group">
+      <label for="pos-sel">Position</label>
+      <select id="pos-sel"><option value="">All positions</option></select>
+    </div>
+    <div class="form-group narrow">
+      <label for="min-mpg" title="Hide players below this many minutes per game">Min MPG</label>
+      <input type="number" id="min-mpg" value="15" min="0" max="48" step="1">
+    </div>
+    <div class="form-group narrow">
+      <label for="min-gp" title="Hide players below this many games played">Min GP</label>
+      <input type="number" id="min-gp" value="0" min="0" max="82" step="5">
+    </div>
+  </div>
+
+  <div class="sf-wrap">
+    <div class="sf-head">
+      <span class="lbl">Stat filters</span>
+      <button type="button" class="sf-add" id="sf-add">+ Add filter</button>
+      <button type="button" class="sf-clear" id="sf-clear">Clear all</button>
+    </div>
+    <div id="stat-filters"></div>
+  </div>
+
+  <div class="tabs grp-tabs" id="grp-tabs"></div>
+  <div class="count-label" id="count-label"></div>
+
+  <div class="tbl-wrap">
+    <table id="ps-table">
+      <thead id="ps-head"></thead>
+      <tbody id="ps-body"></tbody>
+    </table>
+  </div>
+
+  <p class="caption" id="footer-cap" style="margin-top:10px"></p>
+  <p class="caption">
+    RAPM is solved on regular-season play-by-play, so it's shown on every scope but always
+    reflects regular-season possessions. Off / Def / Total RAPM are points per 100 possessions
+    above an average player; positive defense = good. On/Off is raw (not opponent-adjusted).
+  </p>
+  <hr>
+  <p class="caption">NBA analytics. Data via nba_api.</p>
+
+</div>
+
+<script src="js/common.js"></script>
+<script src="js/zone-chart.js"></script>
+<script src="js/court.js"></script>
+<script src="js/player-card.js"></script>
+<script>
+const TOOLTIPS = {
+  usg:  "Usage rate: share of team possessions a player uses while on the floor.",
+  ts:   "True Shooting %: points per shooting possession, including free throws.",
+  efg:  "Effective FG%: field goal % adjusted for threes being worth more.",
+  par3: "3-point attempt rate: share of field goal attempts taken from three.",
+  ftr:  "Free throw rate: FTA per FGA.",
+  tovp: "Turnover rate: turnovers per 100 possessions the player used.",
+  astp: "Assist %: share of teammate field goals assisted while on the floor.",
+  orbp: "Offensive rebound % while on the floor.",
+  drbp: "Defensive rebound % while on the floor.",
+  trbp: "Total rebound % while on the floor.",
+  ortg: "Team points scored per 100 possessions with the player on the floor.",
+  drtg: "Team points allowed per 100 possessions with the player on the floor.",
+  netrtg: "On-court net rating (raw, not opponent-adjusted).",
+  pie:  "Player Impact Estimate: share of the game's total statistical production.",
+  orapm: "Offensive RAPM: effect on team points scored per 100, adjusted for teammates and opponents.",
+  drapm: "Defensive RAPM: effect on team points allowed per 100. Higher is better.",
+  rapm:  "Total RAPM = Offensive + Defensive, vs. an average player.",
+  rapm_bp: "Box-prior RAPM: shrunk toward a box-score expectation rather than toward zero — steadier in small samples.",
+  onoff: "On minus Off: how much better the team's raw net rating is with the player on the floor.",
+  poss:  "Possessions on the floor (regular season). RAPM is unstable in small samples.",
+};
+
+const IDENT = [
+  { key: "_rk", label: "#" },
+  { key: "_head", label: "" },
+  { key: "n", label: "Player", dir: "asc" },
+  { key: "t", label: "Team", dir: "asc" },
+  { key: "pos", label: "Pos", dir: "asc" },
+];
+const GROUPS = {
+  box: { label: "Box", cols: [
+    { key: "gp",  label: "GP",  dir: "desc", d: 0 },
+    { key: "mpg", label: "MPG", dir: "desc", d: 1 },
+    { key: "ppg", label: "PPG", dir: "desc", d: 1, bold: true },
+    { key: "rpg", label: "RPG", dir: "desc", d: 1 },
+    { key: "apg", label: "APG", dir: "desc", d: 1 },
+    { key: "spg", label: "SPG", dir: "desc", d: 1 },
+    { key: "bpg", label: "BPG", dir: "desc", d: 1 },
+    { key: "tpg", label: "TOV", dir: "asc",  d: 1 },
+  ]},
+  shooting: { label: "Shooting", cols: [
+    { key: "fgapg", label: "FGA", dir: "desc", d: 1 },
+    { key: "fg",   label: "FG%",  dir: "desc", pct: true },
+    { key: "fg3a", label: "3PA",  dir: "desc", d: 1 },
+    { key: "fg3",  label: "3P%",  dir: "desc", pct: true },
+    { key: "ft",   label: "FT%",  dir: "desc", pct: true },
+    { key: "efg",  label: "eFG%", dir: "desc", pct: true },
+    { key: "ts",   label: "TS%",  dir: "desc", pct: true, bold: true },
+    { key: "par3", label: "3PAr", dir: "desc", pct: true },
+    { key: "ftr",  label: "FTr",  dir: "desc", pct: true },
+  ]},
+  advanced: { label: "Advanced", cols: [
+    { key: "usg",  label: "USG%", dir: "desc", d: 1 },
+    { key: "tovp", label: "TOV%", dir: "asc",  d: 1 },
+    { key: "astp", label: "AST%", dir: "desc", d: 1 },
+    { key: "orbp", label: "ORB%", dir: "desc", d: 1 },
+    { key: "drbp", label: "DRB%", dir: "desc", d: 1 },
+    { key: "ortg", label: "ORtg", dir: "desc", d: 1 },
+    { key: "drtg", label: "DRtg", dir: "asc",  d: 1 },
+    { key: "netrtg", label: "Net", dir: "desc", d: 1, signed: true },
+    { key: "pie",  label: "PIE",  dir: "desc", d: 1 },
+  ]},
+  impact: { label: "RAPM / Impact", cols: [
+    { key: "poss",     label: "Poss",   dir: "desc", d: 0 },
+    { key: "orapm",    label: "Off",    dir: "desc", d: 2, signed: true },
+    { key: "drapm",    label: "Def",    dir: "desc", d: 2, signed: true },
+    { key: "rapm",     label: "Total",  dir: "desc", d: 2, signed: true, bold: true },
+    { key: "orapm_bp", label: "Off⁺",   dir: "desc", d: 2, signed: true },
+    { key: "drapm_bp", label: "Def⁺",   dir: "desc", d: 2, signed: true },
+    { key: "rapm_bp",  label: "Total⁺", dir: "desc", d: 2, signed: true, bold: true },
+    { key: "onoff",    label: "On–Off", dir: "desc", d: 1, signed: true },
+  ]},
+};
+
+// Stat filter builder (ported from Hog Charts' player-stats). Percentile ops rank
+// a player within the CURRENTLY FILTERED pool, so "top 10% of guards" means what
+// you'd expect after you've already filtered to guards.
+const STAT_FILTER_GROUPS = [
+  ["Box",      [["gp","GP"],["mpg","MPG"],["ppg","PPG"],["rpg","RPG"],["apg","APG"],
+                ["spg","SPG"],["bpg","BPG"],["tpg","TOV"]]],
+  ["Shooting", [["fg","FG%"],["fg3","3P%"],["ft","FT%"],["efg","eFG%"],["ts","TS%"],
+                ["par3","3PAr"],["ftr","FTr"],["fgapg","FGA"],["fg3a","3PA"]]],
+  ["Advanced", [["usg","USG%"],["tovp","TOV%"],["astp","AST%"],["orbp","ORB%"],
+                ["drbp","DRB%"],["trbp","REB%"],["ortg","ORtg"],["drtg","DRtg"],
+                ["netrtg","Net Rtg"],["pie","PIE"]]],
+  ["Impact",   [["rapm","RAPM"],["orapm","Off RAPM"],["drapm","Def RAPM"],
+                ["rapm_bp","RAPM+"],["onoff","On-Off"],["poss","Poss"]]],
+];
+const STAT_LABEL = Object.fromEntries(
+  STAT_FILTER_GROUPS.flatMap(([, o]) => o).map(([k, l]) => [k, l]));
+// Percent-typed keys are stored 0-1 but typed by humans as 0-100.
+const SF_PCT_KEYS = new Set(["fg","fg3","ft","efg","ts","par3","ftr"]);
+const SF_IMPACT_KEYS = new Set(["rapm","orapm","drapm","rapm_bp","onoff","poss"]);
+const SF_OPTIONS_HTML = `<option value="">Stat…</option>` + STAT_FILTER_GROUPS.map(
+  ([grp, opts]) => `<option disabled>── ${grp} ──</option>` +
+    opts.map(([k, l]) => `<option value="${k}">${l}</option>`).join("")).join("");
+const isPctOp = op => op === "pge" || op === "ple";
+
+let allRows = [], META = null;
+let sortCol = "ppg", sortDir = "desc";
+let SEASON = null, curScope = "reg", curGroup = "box";
+let handlersBound = false, _currentRows = [];
+const IMPACT_CACHE = {};   // keyed by season — lazily fetched, merged by player id
+const RENDER_CHUNK = 60;
+let _rendered = 0, _io = null;
+
+function activeCols() { return [...IDENT, ...GROUPS[curGroup].cols]; }
+
+async function init() {
+  const seasons = await loadJSON("data/seasons.json").catch(() => null);
+  const sSel = document.getElementById("season-sel");
+  if (seasons?.length) {
+    seasons.forEach(s => {
+      const o = document.createElement("option");
+      o.value = s; o.textContent = seasonLabel(s);
+      sSel.appendChild(o);
+    });
+    SEASON = seasons[0];
+  } else { SEASON = "2025-26"; }
+  sSel.value = SEASON;
+  sSel.addEventListener("change", () => { SEASON = sSel.value; reload(); });
+
+  const st = document.getElementById("scope-tabs");
+  SCOPES.forEach(s => {
+    const b = document.createElement("button");
+    b.textContent = s.label;
+    b.className = s.key === curScope ? "active" : "";
+    b.onclick = () => setScope(s.key, b);
+    st.appendChild(b);
+  });
+  const gt = document.getElementById("grp-tabs");
+  Object.entries(GROUPS).forEach(([k, g]) => {
+    const b = document.createElement("button");
+    b.textContent = g.label;
+    b.className = k === curGroup ? "active" : "";
+    b.onclick = () => setGroup(k, b);
+    gt.appendChild(b);
+  });
+  await reload();
+}
+
+function setScope(key, btn) {
+  if (key === curScope) return;
+  curScope = key;
+  [...document.getElementById("scope-tabs").children].forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+  reload();
+}
+
+async function setGroup(key, btn) {
+  if (key === curGroup) return;
+  curGroup = key;
+  [...document.getElementById("grp-tabs").children].forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+  if (key === "impact") await ensureImpact();      // only fetch RAPM when needed
+  if (!activeCols().some(c => c.key === sortCol)) {
+    sortCol = key === "impact" ? "rapm" : "ppg"; sortDir = "desc";
+  }
+  renderHead(); render();
+}
+
+// Lazily fetch RAPM and merge onto the rows by player id. Keeps the main table
+// painting immediately instead of blocking on a second payload.
+async function ensureImpact() {
+  if (!IMPACT_CACHE[SEASON]) {
+    const d = await loadJSON(`data/${SEASON}/player-impact.json`);
+    IMPACT_CACHE[SEASON] = d?.players
+      ? Object.fromEntries(d.players.map(p => [p.id, p])) : {};
+  }
+  const map = IMPACT_CACHE[SEASON];
+  allRows.forEach(r => {
+    const i = map[r.id];
+    if (!i) return;
+    ["poss","orapm","drapm","rapm","orapm_bp","drapm_bp","rapm_bp","non","noff","onoff"]
+      .forEach(k => r[k] = i[k]);
+  });
+}
+
+async function reload() {
+  document.getElementById("count-label").textContent = "Loading…";
+  const data = await loadJSON(`data/${SEASON}/player-stats${scopeSuffix(curScope)}.json`);
+  if (!data?.players) {
+    document.getElementById("count-label").textContent = "Player stats not found for this scope.";
+    document.getElementById("ps-body").innerHTML = "";
+    return;
+  }
+  allRows = data.players;
+  META = data.meta;
+
+  fillSelect("conf-sel", [...new Set(allRows.map(r => r.conf).filter(Boolean))].sort(), "All conferences");
+  fillSelect("pos-sel",  [...new Set(allRows.map(r => r.pos).filter(Boolean))].sort(),  "All positions");
+
+  if (!handlersBound) {
+    ["search", "conf-sel", "pos-sel", "min-mpg", "min-gp"].forEach(id =>
+      document.getElementById(id).addEventListener("input", render));
+    document.getElementById("sf-add").addEventListener("click", () => addStatFilterRow());
+    document.getElementById("sf-clear").addEventListener("click", () => {
+      document.getElementById("stat-filters").innerHTML = "";
+      ensureStatFilterRow(); render();
+    });
+    ensureStatFilterRow();
+    handlersBound = true;
+  }
+  if (curGroup === "impact") await ensureImpact();
+  renderHead(); render(); buildFooter();
+}
+
+function fillSelect(id, values, allLabel) {
+  const sel = document.getElementById(id);
+  const cur = sel.value;
+  sel.innerHTML = `<option value="">${allLabel}</option>`;
+  values.forEach(v => { const o = document.createElement("option"); o.value = o.textContent = v; sel.appendChild(o); });
+  if (values.includes(cur)) sel.value = cur;
+}
+
+function renderHead() {
+  const head = document.getElementById("ps-head");
+  head.innerHTML = "<tr>" + activeCols().map(c => {
+    const sortable = !c.key.startsWith("_");
+    const cls = c.key === sortCol ? (sortDir === "asc" ? "sort-asc" : "sort-desc") : "";
+    const tip = TOOLTIPS[c.key] ? ` title="${TOOLTIPS[c.key]}"` : "";
+    return `<th class="${cls}"${sortable ? ` data-col="${c.key}" data-dir="${c.dir || "desc"}"` : ""}${tip}>${c.label}</th>`;
+  }).join("") + "</tr>";
+  head.querySelectorAll("th[data-col]").forEach(th => {
+    th.addEventListener("click", () => {
+      const col = th.dataset.col;
+      if (sortCol === col) sortDir = sortDir === "asc" ? "desc" : "asc";
+      else { sortCol = col; sortDir = th.dataset.dir || "desc"; }
+      renderHead(); render();
+    });
+  });
+}
+
+function addStatFilterRow(key = "", op = "ge", val = "") {
+  const row = document.createElement("div");
+  row.className = "stat-filter-row";
+  row.innerHTML =
+    `<select class="sf-stat">${SF_OPTIONS_HTML}</select>
+     <select class="sf-op">
+       <option value="ge">&ge;</option>
+       <option value="le">&le;</option>
+       <option value="pge">&ge; %ile</option>
+       <option value="ple">&le; %ile</option>
+     </select>
+     <input type="number" class="sf-val" placeholder="value" step="0.1">
+     <button type="button" class="sf-remove" title="Remove">✕</button>`;
+  document.getElementById("stat-filters").appendChild(row);
+  const statSel = row.querySelector(".sf-stat");
+  const opSel = row.querySelector(".sf-op");
+  const valEl = row.querySelector(".sf-val");
+  statSel.value = key; opSel.value = op; valEl.value = val;
+  const syncHint = () => {
+    valEl.placeholder = isPctOp(opSel.value) ? "0–100"
+      : (SF_PCT_KEYS.has(statSel.value) ? "%" : "value");
+  };
+  syncHint();
+  statSel.addEventListener("change", () => { syncHint(); onFilterChange(); });
+  opSel.addEventListener("change", () => { syncHint(); onFilterChange(); });
+  valEl.addEventListener("input", onFilterChange);
+  row.querySelector(".sf-remove").addEventListener("click", () => {
+    row.remove(); ensureStatFilterRow(); onFilterChange();
+  });
+  return row;
+}
+function ensureStatFilterRow() {
+  if (!document.querySelector(".stat-filter-row")) addStatFilterRow();
+}
+function activeStatFilters() {
+  return [...document.querySelectorAll(".stat-filter-row")].map(r => ({
+    key: r.querySelector(".sf-stat").value,
+    op:  r.querySelector(".sf-op").value,
+    val: parseFloat(r.querySelector(".sf-val").value),
+  })).filter(f => f.key && !isNaN(f.val));
+}
+// Any Impact-keyed filter needs RAPM merged in first.
+async function onFilterChange() {
+  if (activeStatFilters().some(f => SF_IMPACT_KEYS.has(f.key))) await ensureImpact();
+  render();
+}
+// Percentile of v within the pool for `key` (0-100, higher = better rank).
+function pctRankIn(pool, key, v) {
+  const vals = pool.map(r => r[key]).filter(x => x != null).sort((a, b) => a - b);
+  if (!vals.length) return null;
+  let lo = 0, hi = vals.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (vals[m] < v) lo = m + 1; else hi = m; }
+  return (lo / vals.length) * 100;
+}
+
+function filtered() {
+  const search = document.getElementById("search").value.toLowerCase().trim();
+  const conf   = document.getElementById("conf-sel").value;
+  const pos    = document.getElementById("pos-sel").value;
+  const minM   = parseFloat(document.getElementById("min-mpg").value) || 0;
+  const minG   = parseFloat(document.getElementById("min-gp").value) || 0;
+
+  let pool = allRows.filter(r =>
+    (!search || r.n?.toLowerCase().includes(search) || r.t?.toLowerCase().includes(search)) &&
+    (!conf || r.conf === conf) &&
+    (!pos  || r.pos === pos) &&
+    (r.mpg == null || r.mpg >= minM) &&
+    (r.gp == null || r.gp >= minG));
+
+  // Apply each stat condition in turn against the surviving pool, so percentile
+  // ops rank within what you've already narrowed to.
+  for (const f of activeStatFilters()) {
+    const scale = SF_PCT_KEYS.has(f.key) && !isPctOp(f.op) ? 0.01 : 1;   // "60" -> 0.60
+    const target = f.val * scale;
+    pool = pool.filter(r => {
+      const v = r[f.key];
+      if (v == null) return false;
+      if (f.op === "ge") return v >= target;
+      if (f.op === "le") return v <= target;
+      const pr = pctRankIn(pool, f.key, v);
+      if (pr == null) return false;
+      return f.op === "pge" ? pr >= f.val : pr <= f.val;
+    });
+  }
+  return pool;
+}
+
+function sorted(rows) {
+  return [...rows].sort((a, b) => {
+    const av = a[sortCol], bv = b[sortCol];
+    if (av == null && bv == null) return 0;
+    if (av == null) return 1;
+    if (bv == null) return -1;
+    const cmp = typeof av === "string" ? av.localeCompare(bv) : av - bv;
+    return sortDir === "asc" ? cmp : -cmp;
+  });
+}
+
+function fmtVal(r, c) {
+  const v = r[c.key];
+  if (v == null) return "—";
+  if (c.pct) return (v * 100).toFixed(1);
+  if (c.signed) return (v >= 0 ? "+" : "-") + Math.abs(v).toFixed(c.d ?? 1);
+  return Number(v).toFixed(c.d ?? 1);
+}
+function cls(v) { return v == null ? "" : v > 0 ? "pos" : v < 0 ? "neg" : ""; }
+
+function rowHTML(r, i) {
+  const cols = activeCols();
+  return `<tr onclick="openModal(_currentRows[${i}])">` + cols.map(c => {
+    if (c.key === "_rk")   return `<td class="rk num">${i + 1}</td>`;
+    if (c.key === "_head") return `<td class="head-cell"><img loading="lazy" decoding="async" src="${playerUrl(r.id)}" alt="" onerror="this.style.opacity=0"></td>`;
+    if (c.key === "n")     return `<td class="player-name">${r.n}</td>`;
+    if (c.key === "t")     return `<td class="logo-inline" style="color:var(--muted)"><img loading="lazy" decoding="async" src="${logoUrl(r.tid)}" onerror="this.style.display='none'">${r.t ?? "—"}</td>`;
+    if (c.key === "pos")   return `<td style="color:var(--muted)">${r.pos ?? "—"}</td>`;
+    const v = r[c.key];
+    const cc = c.signed ? cls(v) : "";
+    const style = c.bold ? ' style="font-weight:800"' : "";
+    return `<td class="num ${cc}"${style}>${fmtVal(r, c)}</td>`;
+  }).join("") + "</tr>";
+}
+
+function appendChunk() {
+  const tbody = document.getElementById("ps-body");
+  const end = Math.min(_rendered + RENDER_CHUNK, _currentRows.length);
+  let html = "";
+  for (let i = _rendered; i < end; i++) html += rowHTML(_currentRows[i], i);
+  tbody.insertAdjacentHTML("beforeend", html);
+  _rendered = end;
+  const s = document.getElementById("ps-sentinel");
+  if (s) s.style.display = _rendered < _currentRows.length ? "" : "none";
+  if (_rendered < _currentRows.length) {
+    requestAnimationFrame(() => {
+      const s2 = document.getElementById("ps-sentinel");
+      if (s2 && s2.getBoundingClientRect().top < window.innerHeight + 800) appendChunk();
+    });
+  }
+}
+
+function ensureObserver() {
+  let s = document.getElementById("ps-sentinel");
+  if (!s) {
+    s = document.createElement("div");
+    s.id = "ps-sentinel"; s.style.height = "1px";
+    const wrap = document.querySelector(".tbl-wrap");
+    wrap.parentNode.insertBefore(s, wrap.nextSibling);
+  }
+  if (!_io) {
+    _io = new IntersectionObserver(e => {
+      if (e.some(x => x.isIntersecting) && _rendered < _currentRows.length) appendChunk();
+    }, { rootMargin: "800px 0px" });
+    _io.observe(s);
+  }
+}
+
+function render() {
+  _currentRows = sorted(filtered());
+  document.getElementById("count-label").textContent =
+    `${_currentRows.length} of ${allRows.length} players`;
+  document.getElementById("ps-body").innerHTML = "";
+  _rendered = 0;
+  appendChunk();
+  ensureObserver();
+}
+
+function buildFooter() {
+  if (!META) return;
+  document.getElementById("footer-cap").textContent =
+    `${seasonLabel(SEASON)} · ${SCOPES.find(s => s.key === curScope)?.label} · ${allRows.length} qualified players`
+    + (META.built_at ? ` · built ${String(META.built_at).slice(0, 10)}` : "");
+}
+
+// Player card is the shared PlayerCard module — same modal on every page.
+function openModal(r) {
+  PlayerCard.open(r.id, { season: SEASON, scope: curScope, name: r.n, teamName: r.t });
+}
+document.addEventListener("DOMContentLoaded", init);
+</script>
+</body>
+</html>

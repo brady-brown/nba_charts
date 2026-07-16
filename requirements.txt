@@ -1,0 +1,5 @@
+# Runtime deps for the nightly site build.
+nba_api>=1.11
+pandas>=2.0
+numpy>=1.26
+scikit-learn>=1.4

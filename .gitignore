@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.env
+
+# macOS
+.DS_Store
+
+# Rebuildable data caches — NEVER commit these. The pipeline re-pulls/rebuilds
+# them, and site/data/ (which IS committed) is the only thing the deploy needs.
+#   cache/       ~90MB of .pkl feeds + RAPM fits
+#   stint_cache/ ~1.7GB of per-game play-by-play
+cache/
+stint_cache/
+
+# NOTE: nba_stints.py / nba_rapm.py / nba_lineup.py are the pipeline's engine
+# (stint reconstruction, RAPM + garbage-time filter, stint restacker). They were
+# gitignored in the old repo as "not needed for the Streamlit app" — that made a
+# fresh clone unbuildable. They stay tracked here.

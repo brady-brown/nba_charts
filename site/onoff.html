@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lineup Builder | NBA Charts</title>
+  <link rel="stylesheet" href="css/style.css">
+  <meta name="theme-color" content="#F8FAFC">
+  <style>
+    .tabs { display: flex; gap: 2px; flex-wrap: wrap; }
+    .tabs button {
+      background: none; border: none; cursor: pointer; font-family: inherit;
+      font-size: .92rem; font-weight: 600; color: var(--muted); padding: 9px 16px;
+      border-bottom: 2px solid transparent; margin-bottom: -1px; transition: color .12s;
+    }
+    .tabs button:hover { color: var(--ink); }
+    .tabs button.active { color: var(--t1); border-bottom-color: var(--t1); }
+    .filters { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 18px; }
+    .filters .form-group { flex: 1; min-width: 150px; }
+    .filters .form-group.narrow { flex: 0 0 130px; }
+
+    /* Roster picker — click a face to add/remove him from the combination. */
+    .picker { background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+      padding: 14px 16px; margin-bottom: 16px; box-shadow: var(--shadow); }
+    .picker-head { display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 10px; gap: 12px; flex-wrap: wrap; }
+    .picker-head .lbl { font-size: .78rem; font-weight: 700; text-transform: uppercase;
+      letter-spacing: .05em; color: var(--muted); }
+    .pool { display: flex; flex-wrap: wrap; gap: 6px; }
+    .pp {
+      display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+      background: var(--card2); border: 1px solid var(--line); border-radius: 999px;
+      padding: 2px 11px 2px 2px; font-size: .8rem; font-weight: 600; color: var(--ink);
+      transition: all .12s; user-select: none;
+    }
+    .pp:hover { border-color: var(--t1); }
+    .pp.on { background: var(--t1); border-color: var(--t1); color: #fff; }
+    .pp img { width: 24px; height: 24px; border-radius: 50%; object-fit: cover;
+      object-position: top center; background: var(--line2); flex-shrink: 0; }
+    .pp .mins { opacity: .6; font-weight: 500; font-size: .72rem; }
+    .clear-btn { background: none; border: none; color: var(--muted); cursor: pointer;
+      font-family: inherit; font-size: .78rem; text-decoration: underline; }
+    .clear-btn:hover { color: var(--neg); }
+
+    .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 18px; }
+    @media (max-width: 880px) { .cards { grid-template-columns: 1fr; } }
+    .rcard { background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+      padding: 16px 18px; box-shadow: var(--shadow); }
+    .rcard .t { font-size: .72rem; font-weight: 700; text-transform: uppercase;
+      letter-spacing: .06em; color: var(--muted); margin-bottom: 8px; }
+    .rcard .big { font-size: 2rem; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+    .rcard .sub { color: var(--muted); font-size: .78rem; margin-top: 6px; }
+    .rcard .rows { margin-top: 10px; }
+    .rr { display: flex; justify-content: space-between; padding: 3px 0; font-size: .82rem; }
+    .rr .k { color: var(--muted); }
+    .rr .v { font-weight: 600; font-variant-numeric: tabular-nums; }
+    .pos { color: var(--pos); } .neg { color: var(--neg); }
+
+    .tbl-wrap { border-radius: 12px; border: 1px solid var(--line); overflow: hidden;
+      background: var(--card); box-shadow: var(--shadow); }
+    table { width: 100%; border-collapse: collapse; font-size: .875rem; }
+    thead th { background: var(--card2); color: var(--muted); font-size: .72rem;
+      font-weight: 600; text-transform: uppercase; letter-spacing: .05em;
+      padding: 9px 12px; border-bottom: 1px solid var(--line); text-align: right; }
+    thead th:first-child { text-align: left; }
+    tbody td { padding: 8px 12px; text-align: right; font-variant-numeric: tabular-nums;
+      border-bottom: 1px solid var(--line2); }
+    tbody td:first-child { text-align: left; font-weight: 600; }
+    tbody tr:last-child td { border-bottom: none; }
+    .empty { color: var(--muted); font-size: .9rem; padding: 28px; text-align: center; }
+    .hint { color: var(--dim); font-size: .78rem; margin-top: 6px; }
+  </style>
+</head>
+<body>
+
+<nav>
+  <a href="index.html" class="nav-brand">NBA Charts</a>
+</nav>
+
+<div class="container">
+
+  <h2>Lineup Builder</h2>
+  <p class="page-sub">
+    Pick any players and see how the team performs with <strong>all of them on</strong> versus
+    <strong>none of them on</strong> — no possession threshold, any combination you like.
+    Because every shot is tagged with the stint it happened in, you also get the
+    <strong>opponent's shot profile</strong> in each split: exactly how teams attack the rim
+    with a guy out there versus without him. Everything is computed live in your browser from
+    the same play-by-play stints that produce RAPM. Garbage time excluded.
+  </p>
+
+  <div class="tabs" id="scope-tabs"></div>
+  <div style="border-bottom:1px solid var(--line);margin-bottom:20px"></div>
+
+  <div class="filters">
+    <div class="form-group narrow">
+      <label for="season-sel">Season</label>
+      <select id="season-sel"></select>
+    </div>
+    <div class="form-group">
+      <label for="team-sel">Team</label>
+      <select id="team-sel"></select>
+    </div>
+    <div class="form-group narrow">
+      <label for="side-sel" title="Whose shots to break down by zone">Shots shown</label>
+      <select id="side-sel">
+        <option value="opp">Opponent's</option>
+        <option value="own">Our own</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="picker">
+    <div class="picker-head">
+      <span class="lbl" id="pick-lbl">Click players to build a combination</span>
+      <button class="clear-btn" id="clear-pick">Clear</button>
+    </div>
+    <div class="pool" id="pool"></div>
+    <div class="hint">Sorted by minutes. Selected players must ALL be on the floor together for the "on" split.</div>
+  </div>
+
+  <div class="cards" id="cards"></div>
+
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr id="z-head"></tr></thead>
+      <tbody id="z-body"></tbody>
+    </table>
+  </div>
+  <p class="caption" id="z-cap" style="margin-top:10px"></p>
+
+  <hr>
+  <p class="caption">NBA analytics. Data via nba_api.</p>
+
+</div>
+
+<script src="js/common.js"></script>
+<script src="js/onoff-engine.js"></script>
+<script>
+let SEASON = null, curScope = "reg", curSlug = null, IX = null, PAYLOAD = null;
+let INDEX = null, picked = [];
+const CACHE = {};
+let bound = false;
+
+async function init() {
+  const seasons = await loadJSON("data/seasons.json").catch(() => null);
+  const sSel = document.getElementById("season-sel");
+  (seasons?.length ? seasons : ["2025-26"]).forEach(s => {
+    const o = document.createElement("option"); o.value = s; o.textContent = seasonLabel(s);
+    sSel.appendChild(o);
+  });
+  SEASON = seasons?.length ? seasons[0] : "2025-26";
+  sSel.value = SEASON;
+  sSel.addEventListener("change", () => { SEASON = sSel.value; picked = []; reload(); });
+
+  // Only the scopes the builder ships data for (see ONOFF_SCOPES in build_common).
+  const st = document.getElementById("scope-tabs");
+  SCOPES.filter(s => s.key !== "all").forEach(s => {
+    const b = document.createElement("button");
+    b.textContent = s.label;
+    b.className = s.key === curScope ? "active" : "";
+    b.onclick = () => {
+      if (s.key === curScope) return;
+      curScope = s.key; picked = [];
+      [...st.children].forEach(x => x.classList.remove("active"));
+      b.classList.add("active");
+      reload();
+    };
+    st.appendChild(b);
+  });
+  await reload();
+}
+
+async function reload() {
+  INDEX = await loadJSON(`data/${SEASON}/onoff-index.json`);
+  const scope = INDEX?.scopes?.[curScope];
+  const tSel = document.getElementById("team-sel");
+  if (!scope?.teams?.length) {
+    document.getElementById("pool").innerHTML = `<div class="empty">No data for this scope.</div>`;
+    document.getElementById("cards").innerHTML = "";
+    document.getElementById("z-body").innerHTML = "";
+    return;
+  }
+  const prev = tSel.value;
+  tSel.innerHTML = "";
+  scope.teams.forEach(([name, slug]) => {
+    const o = document.createElement("option"); o.value = slug; o.textContent = name;
+    tSel.appendChild(o);
+  });
+  tSel.value = scope.teams.some(t => t[1] === prev) ? prev : scope.teams[0][1];
+
+  if (!bound) {
+    tSel.addEventListener("change", () => { picked = []; loadTeam(tSel.value); });
+    document.getElementById("side-sel").addEventListener("change", render);
+    document.getElementById("clear-pick").addEventListener("click", () => { picked = []; renderPool(); render(); });
+    bound = true;
+  }
+  await loadTeam(tSel.value);
+}
+
+async function loadTeam(slug) {
+  curSlug = slug;
+  const key = `${SEASON}/${curScope}/${slug}`;
+  if (!CACHE[key]) {
+    document.getElementById("pool").innerHTML = `<div class="empty">Loading…</div>`;
+    CACHE[key] = await loadJSON(`data/${SEASON}/onoff/${curScope}/${slug}.json`);
+  }
+  PAYLOAD = CACHE[key];
+  if (!PAYLOAD) return;
+  IX = OnOff.index(PAYLOAD);
+
+  // Order the pool by minutes played so the rotation reads top-down.
+  const mins = new Array(PAYLOAD.roster.length).fill(0);
+  for (let s = 0; s < IX.n; s++) {
+    const o = s * 10, sec = PAYLOAD.stints[o + 9];
+    for (let k = 0; k < 5; k++) mins[PAYLOAD.stints[o + k]] += sec / 60;
+  }
+  PAYLOAD._mins = mins;
+  PAYLOAD._order = mins.map((m, i) => [m, i]).sort((a, b) => b[0] - a[0]).map(x => x[1]);
+
+  renderPool(); render();
+}
+
+function renderPool() {
+  const pool = document.getElementById("pool");
+  pool.innerHTML = PAYLOAD._order.map(i => {
+    const p = PAYLOAD.roster[i];
+    const on = picked.includes(i);
+    return `<span class="pp ${on ? "on" : ""}" onclick="toggle(${i})" title="${p.n}">
+      <img loading="lazy" src="${playerUrl(p.id)}" onerror="this.style.visibility='hidden'">
+      ${p.n} <span class="mins">${Math.round(PAYLOAD._mins[i])}m</span></span>`;
+  }).join("");
+  const lbl = document.getElementById("pick-lbl");
+  lbl.textContent = picked.length
+    ? `${picked.length} selected — showing ALL on vs NONE on`
+    : "Click players to build a combination";
+}
+
+function toggle(i) {
+  const k = picked.indexOf(i);
+  if (k >= 0) picked.splice(k, 1); else picked.push(i);
+  renderPool(); render();
+}
+
+const sgn = (v, d = 1) => v == null ? "—" : (v >= 0 ? "+" : "-") + Math.abs(v).toFixed(d);
+const cls = v => v == null ? "" : v > 0 ? "pos" : v < 0 ? "neg" : "";
+const pct = v => v == null ? "—" : (v * 100).toFixed(1) + "%";
+
+function render() {
+  const cards = document.getElementById("cards");
+  const zh = document.getElementById("z-head"), zb = document.getElementById("z-body");
+  if (!picked.length) {
+    cards.innerHTML = "";
+    zh.innerHTML = ""; zb.innerHTML = `<tr><td colspan="9" class="empty">Pick at least one player above.</td></tr>`;
+    document.getElementById("z-cap").textContent = "";
+    return;
+  }
+
+  const side = document.getElementById("side-sel").value;
+  const r = OnOff.split(IX, picked, side);
+  const names = picked.map(i => PAYLOAD.roster[i].n).join(" + ");
+
+  const card = (title, a, extra = "") => `<div class="rcard">
+    <div class="t">${title}</div>
+    <div class="big ${a ? cls(a.net) : ""}">${a ? sgn(a.net) : "—"}</div>
+    <div class="sub">${a ? `${Math.round(a.poss)} poss · ${Math.round(a.mins)} min` : "no possessions"}</div>
+    <div class="rows">
+      <div class="rr"><span class="k">ORtg</span><span class="v">${a ? a.ortg.toFixed(1) : "—"}</span></div>
+      <div class="rr"><span class="k">DRtg</span><span class="v">${a ? a.drtg.toFixed(1) : "—"}</span></div>
+      <div class="rr"><span class="k">Pace</span><span class="v">${a?.pace ? a.pace.toFixed(1) : "—"}</span></div>
+      ${extra}
+    </div></div>`;
+
+  cards.innerHTML =
+      card("All on the floor", r.on)
+    + card("None on the floor", r.off)
+    + `<div class="rcard">
+         <div class="t">Swing (on − off)</div>
+         <div class="big ${cls(r.diff)}">${sgn(r.diff)}</div>
+         <div class="sub">${names}</div>
+         <div class="rows">
+           <div class="rr"><span class="k">ORtg diff</span><span class="v ${cls(r.on && r.off ? r.on.ortg - r.off.ortg : null)}">${r.on && r.off ? sgn(r.on.ortg - r.off.ortg) : "—"}</span></div>
+           <div class="rr"><span class="k">DRtg diff</span><span class="v ${cls(r.on && r.off ? r.off.drtg - r.on.drtg : null)}">${r.on && r.off ? sgn(r.on.drtg - r.off.drtg) : "—"}</span></div>
+         </div>
+       </div>`;
+
+  // Zone table: how the chosen side shoots with the unit on vs off.
+  const onB = OnOff.buckets(r.onZones), offB = OnOff.buckets(r.offZones);
+  zh.innerHTML = `<th>${side === "opp" ? "Opponent shoots" : "We shoot"}</th>
+    <th>On FG%</th><th>On FGA</th><th>Off FG%</th><th>Off FGA</th><th>Diff</th>
+    <th>On freq</th><th>Off freq</th><th>Freq diff</th>`;
+  const onTot = onB.reduce((s, x) => s + x.att, 0), offTot = offB.reduce((s, x) => s + x.att, 0);
+  zb.innerHTML = onB.map((b, i) => {
+    const o = offB[i];
+    const d = (b.pct != null && o.pct != null) ? b.pct - o.pct : null;
+    const fOn = onTot ? b.att / onTot : null, fOff = offTot ? o.att / offTot : null;
+    const fd = (fOn != null && fOff != null) ? fOn - fOff : null;
+    // For opponent shots, THEM shooting better with our guy on is bad for us.
+    const good = side === "opp" ? -1 : 1;
+    return `<tr>
+      <td>${b.label}</td>
+      <td>${pct(b.pct)}</td><td>${b.att}</td>
+      <td>${pct(o.pct)}</td><td>${o.att}</td>
+      <td class="${cls(d == null ? null : d * good)}">${d == null ? "—" : sgn(d * 100)}</td>
+      <td>${pct(fOn)}</td><td>${pct(fOff)}</td>
+      <td class="${cls(fd == null ? null : fd * good)}">${fd == null ? "—" : sgn(fd * 100)}</td>
+    </tr>`;
+  }).join("");
+
+  document.getElementById("z-cap").textContent =
+    side === "opp"
+      ? `How opponents shoot with ${names} on the floor vs. with none of them on. Green = better for the defense (opponents shoot worse / take fewer of these). Freq = share of the opponent's attempts from that area.`
+      : `How the team shoots with ${names} on vs. with none of them on. Freq = share of our attempts from that area.`;
+}
+
+document.addEventListener("DOMContentLoaded", init);
+</script>
+</body>
+</html>
