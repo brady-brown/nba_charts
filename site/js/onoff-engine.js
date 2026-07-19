@@ -53,6 +53,19 @@ const OnOff = (function () {
     return out;
   }
 
+  /** Stints where every player in `onIdxs` is ON the floor AND every player in
+      `offIdxs` is OFF it — the two-bucket Lineup Builder filter. */
+  function selectFilter(ix, onIdxs, offIdxs) {
+    const out = [];
+    for (let s = 0; s < ix.n; s++) {
+      let ok = true;
+      for (const pi of onIdxs) if (!_has(ix, s, pi)) { ok = false; break; }
+      if (ok) for (const pi of offIdxs) if (_has(ix, s, pi)) { ok = false; break; }
+      if (ok) out.push(s);
+    }
+    return out;
+  }
+
   /** Aggregate ratings over a stint selection. */
   function agg(ix, sel) {
     const S = ix.payload.stints;
@@ -125,5 +138,12 @@ const OnOff = (function () {
     });
   }
 
-  return { index, split, selectStints, agg, zoneProfile, buckets, BUCKETS };
+  /** The two-bucket call: ratings + shot profile for one filtered condition
+      (all of `onIdxs` on, all of `offIdxs` off). Returns null-safe `split`. */
+  function filter(ix, onIdxs, offIdxs, side = "opp") {
+    const sel = selectFilter(ix, onIdxs, offIdxs);
+    return { split: agg(ix, sel), zones: zoneProfile(ix, sel, side), stints: sel.length };
+  }
+
+  return { index, split, filter, selectStints, selectFilter, agg, zoneProfile, buckets, BUCKETS };
 })();
