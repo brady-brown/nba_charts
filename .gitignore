@@ -18,3 +18,9 @@ stint_cache/
 # (stint reconstruction, RAPM + garbage-time filter, stint restacker). They were
 # gitignored in the old repo as "not needed for the Streamlit app" — that made a
 # fresh clone unbuildable. They stay tracked here.
+
+# wrangler files
+.wrangler
+.dev.vars*
+!.dev.vars.example
+!.env.example
