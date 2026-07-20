@@ -15,7 +15,7 @@
        <script src="js/player-card.js"></script>
        PlayerCard.open(playerId, { season, scope });
 
-   Requires: common.js (playerUrl/logoUrl/loadJSON/ensurePlotly/slugify),
+   Requires: common.js (loadJSON/ensurePlotly/slugify),
              zone-chart.js (zone SVG), court.js (density).
    ════════════════════════════════════════════════════════════════════════ */
 const PlayerCard = (function () {
@@ -42,12 +42,9 @@ const PlayerCard = (function () {
   .pcx-close:hover { color:var(--t1); border-color:var(--t1); }
   .pcx-head { display:flex; gap:18px; align-items:center; padding:22px 24px 18px;
     border-bottom:1px solid var(--line); }
-  .pcx-shot { width:84px; height:84px; border-radius:12px; object-fit:cover;
-    object-position:top; background:var(--card2); flex-shrink:0; }
   .pcx-nm { font-size:1.25rem; font-weight:700; line-height:1.2; }
   .pcx-tm { display:flex; align-items:center; gap:7px; font-size:.85rem;
     color:var(--muted); margin:3px 0 8px; }
-  .pcx-tm img { width:18px; height:18px; object-fit:contain; }
   .pcx-chips { display:flex; gap:6px; flex-wrap:wrap; }
   .pcx-chip { font-size:.7rem; font-weight:600; padding:2px 9px; border-radius:20px;
     background:var(--card2); color:var(--muted); }
@@ -91,10 +88,9 @@ const PlayerCard = (function () {
     el.innerHTML = `<div class="pcx">
       <div class="pcx-close" id="pcx-close">✕</div>
       <div class="pcx-head">
-        <img class="pcx-shot" id="pcx-img" src="" alt="">
         <div style="flex:1;min-width:0">
           <div class="pcx-nm" id="pcx-nm"></div>
-          <div class="pcx-tm"><img id="pcx-logo" src="" onerror="this.style.opacity=0"><span id="pcx-tm"></span></div>
+          <div class="pcx-tm"><span id="pcx-tm"></span></div>
           <div class="pcx-chips" id="pcx-chips"></div>
         </div>
       </div>
@@ -140,7 +136,7 @@ const PlayerCard = (function () {
     const key = `${season}|${scope}`;
     if (!POOLS[key] && typeof Percentile !== "undefined") {
       const keys = ["ppg","rpg","apg","spg","bpg","tpg","fgapg","fg3a",
-                    "ts","efg","fg","fg3","ft","usg","trbp","astp"];
+                    "ts","efg","fg","fg3","ft","usg","trbp","astp","stlp","blkp"];
       POOLS[key] = Percentile.buildPools(rows, keys,
         r => (r.gp ?? 0) >= PCT_MIN_GP && (r.mpg ?? 0) >= PCT_MIN_MPG);
     }
@@ -191,7 +187,6 @@ const PlayerCard = (function () {
     overlay.classList.add("open");
     document.body.style.overflow = "hidden";
 
-    document.getElementById("pcx-img").src = playerUrl(playerId);
     document.getElementById("pcx-nm").textContent = opts.name ?? "…";
     document.getElementById("pcx-tm").textContent = opts.teamName ?? "";
     document.getElementById("pcx-note").textContent = "Loading…";
@@ -214,7 +209,6 @@ const PlayerCard = (function () {
     }
 
     document.getElementById("pcx-nm").textContent = p.n;
-    document.getElementById("pcx-logo").src = logoUrl(p.tid);
     document.getElementById("pcx-tm").textContent = `${p.t}${p.conf ? " · " + p.conf : ""}`;
     document.getElementById("pcx-chips").innerHTML = [
       p.jn ? `<span class="pcx-chip">#${p.jn}</span>` : "",
@@ -237,7 +231,8 @@ const PlayerCard = (function () {
         row("TS%", pc(p.ts), "ts", p.ts) + row("eFG%", pc(p.efg), "efg", p.efg)
       + row("FG%", pc(p.fg), "fg", p.fg) + row("3P%", pc(p.fg3), "fg3", p.fg3)
       + row("FT%", pc(p.ft), "ft", p.ft) + row("USG%", n1(p.usg), "usg", p.usg)
-      + row("TRB%", n1(p.trbp), "trbp", p.trbp) + row("AST%", n1(p.astp), "astp", p.astp);
+      + row("TRB%", n1(p.trbp), "trbp", p.trbp) + row("AST%", n1(p.astp), "astp", p.astp)
+      + row("STL%", n1(p.stlp), "stlp", p.stlp) + row("BLK%", n1(p.blkp), "blkp", p.blkp);
 
     // ── Shot charts ──────────────────────────────────────────────────────
     const note = document.getElementById("pcx-note");

@@ -33,10 +33,7 @@
     tbody td { padding: 8px 12px; vertical-align: middle; }
     td.num { text-align: right; font-variant-numeric: tabular-nums; }
     td.rk  { color: var(--muted); text-align: right; }
-    td.head-cell img { width: 30px; height: 30px; object-fit: cover; border-radius: 50%;
-      background: var(--card2); display: block; }
     td.player-name { font-weight: 700; }
-    td.logo-inline img { width: 18px; height: 18px; object-fit: contain; vertical-align: -3px; margin-right: 6px; }
     .pos { color: var(--pos); font-weight: 700; }
     .neg { color: var(--neg); font-weight: 700; }
     .tabs { display: flex; gap: 4px; flex-wrap: wrap; }
@@ -188,6 +185,8 @@ const TOOLTIPS = {
   orbp: "Offensive rebound % while on the floor.",
   drbp: "Defensive rebound % while on the floor.",
   trbp: "Total rebound % while on the floor.",
+  stlp: "Steal %: estimated share of opponent possessions ended by the player's steal while on the floor.",
+  blkp: "Block %: estimated share of opponent two-point attempts blocked by the player while on the floor.",
   ortg: "Team points scored per 100 possessions with the player on the floor.",
   drtg: "Team points allowed per 100 possessions with the player on the floor.",
   netrtg: "On-court net rating (raw, not opponent-adjusted).",
@@ -205,7 +204,6 @@ const TOOLTIPS = {
 
 const IDENT = [
   { key: "_rk", label: "#" },
-  { key: "_head", label: "" },
   { key: "n", label: "Player", dir: "asc" },
   { key: "t", label: "Team", dir: "asc" },
   { key: "pos", label: "Pos", dir: "asc" },
@@ -238,6 +236,8 @@ const GROUPS = {
     { key: "astp", label: "AST%", dir: "desc", d: 1 },
     { key: "orbp", label: "ORB%", dir: "desc", d: 1 },
     { key: "drbp", label: "DRB%", dir: "desc", d: 1 },
+    { key: "stlp", label: "STL%", dir: "desc", d: 1 },
+    { key: "blkp", label: "BLK%", dir: "desc", d: 1 },
     { key: "ortg", label: "ORtg", dir: "desc", d: 1 },
     { key: "drtg", label: "DRtg", dir: "asc",  d: 1 },
     { key: "netrtg", label: "Net", dir: "desc", d: 1, signed: true },
@@ -266,7 +266,8 @@ const STAT_FILTER_GROUPS = [
   ["Shooting", [["fg","FG%"],["fg3","3P%"],["ft","FT%"],["efg","eFG%"],["ts","TS%"],
                 ["par3","3PAr"],["ftr","FTr"],["fgapg","FGA"],["fg3a","3PA"]]],
   ["Advanced", [["usg","USG%"],["tovp","TOV%"],["astp","AST%"],["orbp","ORB%"],
-                ["drbp","DRB%"],["trbp","REB%"],["ortg","ORtg"],["drtg","DRtg"],
+                ["drbp","DRB%"],["trbp","REB%"],["stlp","STL%"],["blkp","BLK%"],
+                ["ortg","ORtg"],["drtg","DRtg"],
                 ["netrtg","Net Rtg"],["pie","PIE"]]],
   ["Impact",   [["rapm","RAPM"],["orapm","Off RAPM"],["drapm","Def RAPM"],
                 ["rapm_bp","RAPM+"],["onoff","On-Off"],["poss","Poss"],
@@ -568,9 +569,8 @@ function rowHTML(r, i) {
   const cols = activeCols();
   return `<tr onclick="openModal(_currentRows[${i}])">` + cols.map(c => {
     if (c.key === "_rk")   return `<td class="rk num">${i + 1}</td>`;
-    if (c.key === "_head") return `<td class="head-cell"><img loading="lazy" decoding="async" src="${playerUrl(r.id)}" alt="" onerror="this.style.opacity=0"></td>`;
     if (c.key === "n")     return `<td class="player-name">${r.n}</td>`;
-    if (c.key === "t")     return `<td class="logo-inline" style="color:var(--muted)"><img loading="lazy" decoding="async" src="${logoUrl(r.tid)}" onerror="this.style.display='none'">${r.t ?? "—"}</td>`;
+    if (c.key === "t")     return `<td style="color:var(--muted)">${r.t ?? "—"}</td>`;
     if (c.key === "pos")   return `<td style="color:var(--muted)">${r.pos ?? "—"}</td>`;
     const v = r[c.key];
     if (curDisplay === "pct" && !PCT_EXCLUDE.has(c.key)) {

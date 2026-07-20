@@ -32,7 +32,6 @@
     tbody td { padding: 9px 12px; vertical-align: middle; }
     td.num { text-align: right; font-variant-numeric: tabular-nums; }
     td.rk  { color: var(--muted); text-align: right; }
-    td.logo-cell img { width: 24px; height: 24px; object-fit: contain; display: block; }
     td.team-name { font-weight: 700; }
     .pos { color: var(--pos); font-weight: 700; }
     .neg { color: var(--neg); font-weight: 700; }
@@ -42,7 +41,6 @@
       background: var(--card); border: 1px solid var(--line);
       border-radius: 18px; padding: 18px 24px; margin-bottom: 16px;
     }
-    .top1-card img { width: 52px; height: 52px; object-fit: contain; }
     .tabs { display: flex; gap: 4px; flex-wrap: wrap; }
     .tabs button {
       background: none; border: none; cursor: pointer; font-family: inherit;
@@ -166,7 +164,6 @@ const TOOLTIPS = {
 // Column groups keep 39 fields readable. key/label/dir + optional fmt & rank col.
 const IDENT = [
   { key: "rank", label: "Rk", dir: "asc", ident: true },
-  { key: "_logo", label: "", ident: true },
   { key: "team", label: "Team", dir: "asc", ident: true },
   { key: "conf", label: "Conf", dir: "asc", ident: true },
   { key: "record", label: "Record", ident: true },
@@ -342,7 +339,7 @@ async function reload() {
 function renderHead() {
   const head = document.getElementById("team-head");
   head.innerHTML = "<tr>" + activeCols().map(c => {
-    const sortable = c.key !== "_logo" && c.key !== "record";
+    const sortable = c.key !== "record";
     const cls = c.key === sortCol ? (sortDir === "asc" ? "sort-asc" : "sort-desc") : "";
     const tip = TOOLTIPS[c.key] ? ` title="${TOOLTIPS[c.key]}"` : "";
     return `<th class="${cls}"${sortable ? ` data-col="${c.key}" data-dir="${c.dir || "desc"}"` : ""}${tip}>${c.label}</th>`;
@@ -398,7 +395,6 @@ function render() {
     card.style.display = "flex";
     const scopeLabel = SCOPES.find(s => s.key === curScope)?.label ?? "";
     card.innerHTML = `
-      <img src="${logoUrl(nr.team_id)}" alt="${nr.team}" onerror="this.style.opacity=0">
       <div style="flex:1">
         <div style="color:var(--muted);font-size:.74rem;letter-spacing:.08em;font-weight:700">#1 NET RATING · ${scopeLabel.toUpperCase()}</div>
         <div style="font-size:1.3rem;font-weight:900">${nr.team}</div>
@@ -412,8 +408,6 @@ function render() {
 
   const cols = activeCols();
   document.getElementById("team-body").innerHTML = rows.map(r => "<tr>" + cols.map(c => {
-    if (c.key === "_logo")
-      return `<td class="logo-cell"><img loading="lazy" src="${logoUrl(r.team_id)}" alt="" onerror="this.style.opacity=0"></td>`;
     if (c.key === "rank")   return `<td class="rk num">${r.rank ?? "—"}</td>`;
     if (c.key === "team")   return `<td class="team-name">${r.team}</td>`;
     if (c.key === "conf" || c.key === "record")

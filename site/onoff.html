@@ -31,7 +31,7 @@
     .pp {
       display: inline-flex; align-items: center; gap: 6px; cursor: grab;
       background: var(--card2); border: 1px solid var(--line); border-radius: 999px;
-      padding: 2px 11px 2px 2px; font-size: .8rem; font-weight: 600; color: var(--ink);
+      padding: 2px 11px; font-size: .8rem; font-weight: 600; color: var(--ink);
       transition: border-color .12s, box-shadow .12s; user-select: none;
     }
     .pp:hover { border-color: var(--t1); }
@@ -39,8 +39,6 @@
     .pp.dragging { opacity: .45; }
     .pp.in-on { border-color: var(--pos); box-shadow: inset 3px 0 0 var(--pos); }
     .pp.in-off { border-color: var(--neg); box-shadow: inset 3px 0 0 var(--neg); }
-    .pp img { width: 24px; height: 24px; border-radius: 50%; object-fit: cover;
-      object-position: top center; background: var(--line2); flex-shrink: 0; }
     .pp .mins { opacity: .6; font-weight: 500; font-size: .72rem; }
     .clear-btn { background: none; border: none; color: var(--muted); cursor: pointer;
       font-family: inherit; font-size: .78rem; text-decoration: underline; }
@@ -288,7 +286,6 @@ function chip(i, where) {
   const p = PAYLOAD.roster[i];
   const cls = where === "on" ? "in-on" : where === "off" ? "in-off" : "";
   return `<span class="pp ${cls}" draggable="true" data-i="${i}" title="${p.n}">
-    <img loading="lazy" src="${playerUrl(p.id)}" onerror="this.style.visibility='hidden'">
     ${p.n} <span class="mins">${Math.round(PAYLOAD._mins[i])}m</span></span>`;
 }
 

@@ -28,8 +28,6 @@
     .card .sub { color: var(--muted); font-size: .8rem; margin-bottom: 10px; }
     .status { color: var(--muted); font-size: .85rem; padding: 20px 0; }
     .subject-head { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
-    .subject-head img { width: 46px; height: 46px; object-fit: contain; }
-    .subject-head img.head { border-radius: 50%; object-fit: cover; background: var(--card2); }
     .subject-head .nm { font-size: 1.25rem; font-weight: 900; }
     .subject-head .meta { color: var(--muted); font-size: .82rem; }
     .legend { display: flex; align-items: center; gap: 8px; color: var(--muted);
@@ -207,11 +205,9 @@ function render() {
   const head = document.getElementById("subject-head");
   head.style.display = "flex";
   head.innerHTML = curPlayer
-    ? `<img class="head" src="${playerUrl(playerIdFor(d, curPlayer))}" onerror="this.style.opacity=0">
-       <div><div class="nm">${curPlayer}</div>
+    ? `<div><div class="nm">${curPlayer}</div>
        <div class="meta">${d.team} · ${scopeLabel}</div></div>`
-    : `<img src="${logoUrl(d.team_id)}" onerror="this.style.opacity=0">
-       <div><div class="nm">${d.team}</div>
+    : `<div><div class="nm">${d.team}</div>
        <div class="meta">${d.gp} games · ${scopeLabel}</div></div>`;
 
   // Zone chart — precomputed server-side for the default views, so no client math.
@@ -294,11 +290,6 @@ function courtTraces(lc) {
                        line: { color: lc, width: 1.6 }, hoverinfo: "skip", showlegend: false }));
 }
 
-// players[] and player_ids[] are parallel arrays from the build.
-function playerIdFor(d, name) {
-  const i = d.players.indexOf(name);
-  return i >= 0 && d.player_ids ? d.player_ids[i] : 0;
-}
 document.addEventListener("DOMContentLoaded", init);
 </script>
 </body>

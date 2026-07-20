@@ -1,9 +1,5 @@
 // Shared utilities for the NBA charts site (NBA fork of Hog Charts common.js)
 
-// NBA CDN assets, keyed by NBA stats IDs.
-const logoUrl   = (id) => `https://cdn.nba.com/logos/nba/${id}/global/L/logo.svg`;
-const playerUrl = (id) => `https://cdn.nba.com/headshots/nba/latest/1040x760/${id}.png`;
-
 // Team/player name → URL slug. MUST stay identical to the Python slugify() in
 // pipeline/build_common.py — per-team JSON filenames depend on it.
 function slugify(s) {
@@ -151,8 +147,39 @@ function buildResponsiveNav() {
   });
 }
 
+// ── Site footer (single source of truth) ────────────────────────────────────
+// Injected on every page so the disclaimer/attribution stays in one place. The
+// NBA's Terms of Use permit non-commercial/news use of its stats *with prominent
+// attribution*; this satisfies that and disclaims affiliation. We display no NBA
+// logos or player photos — only the raw play-by-play facts, turned into our own
+// metrics by our own engine.
+const FOOTER_HTML = `
+  <strong>NBA Charts</strong> is an independent, non-commercial project. It is not
+  affiliated with, endorsed by, or sponsored by the National Basketball Association
+  or any of its teams. Raw play-by-play data is sourced from
+  <a href="https://www.nba.com" rel="nofollow noopener" target="_blank">NBA.com</a>;
+  every rating, metric, and chart on this site is computed from those facts by our
+  own analytics engine. &ldquo;NBA&rdquo; and all team names are trademarks of their
+  respective owners.`;
+
+function populateFooter() {
+  if (document.querySelector("footer.site-footer")) return;
+  const st = document.createElement("style");
+  st.textContent = `
+    footer.site-footer { max-width: 1100px; margin: 48px auto 0; padding: 20px 20px 32px;
+      border-top: 1px solid var(--line, #e5e7eb); color: var(--muted, #6b7280);
+      font-size: .74rem; line-height: 1.55; }
+    footer.site-footer a { color: inherit; text-decoration: underline; }`;
+  document.head.appendChild(st);
+  const f = document.createElement("footer");
+  f.className = "site-footer";
+  f.innerHTML = FOOTER_HTML;
+  document.body.appendChild(f);
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   populateNav();          // must run before the responsive wrap + active mark
   buildResponsiveNav();
   markActiveNav();
+  populateFooter();
 });
