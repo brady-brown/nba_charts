@@ -176,8 +176,9 @@ def build_team_stats(season_key: str, team_map: dict, *, refresh: bool = False):
 def build_player_stats(season_key: str, team_map: dict, *, refresh: bool = False):
     """One file per scope. RAPM stays in player-impact.json — the page merges it
     lazily by player id so this table paints without waiting on it."""
-    from ingest import load_player_feeds, load_rosters, refresh_player_feeds
-    from player_stats import compute_player_stats
+    from ingest import (load_player_feeds, load_rosters, load_scope_games,
+                        refresh_player_feeds)
+    from player_stats import compute_player_stats, team_defense_aggregates
 
     # Pull each season_type's feeds at most once, then reuse across scopes.
     if refresh:
@@ -193,7 +194,9 @@ def build_player_stats(season_key: str, team_map: dict, *, refresh: bool = False
         if not feeds:
             print(f"  [skip] player-stats ({scope}): no feeds")
             continue
-        records = compute_player_stats(feeds, team_map, rosters)
+        team_def = team_defense_aggregates(
+            load_scope_games(season_key, season_types, refresh=refresh))
+        records = compute_player_stats(feeds, team_map, rosters, team_def)
         write_json({"players": records, "meta": _meta(season_key, scope=scope,
                                                       n_players=len(records))},
                    scope_filename("player-stats", scope), DATA_DIR / season_key)

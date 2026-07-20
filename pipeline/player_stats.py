@@ -80,6 +80,33 @@ def _combine_adv(frames: list[pd.DataFrame], base_frames: list[pd.DataFrame]) ->
     return df.groupby("PLAYER_ID").apply(wavg, include_groups=False).reset_index()
 
 
+def team_defense_aggregates(scope_games: pd.DataFrame | None) -> dict[int, dict]:
+    """Per-team season totals needed for STL%/BLK%: the team's own minutes and
+    its opponents' possessions / 2-point attempts.
+
+    Keyed by TEAM_ID. Aggregated over whatever games are passed in, so the 'all'
+    scope combines Regular Season + Playoffs by passing both game logs.
+    STL% and BLK% use the Basketball-Reference formulas, which measure a player's
+    events against how much the *opponent* did while he was available to defend.
+    """
+    if scope_games is None or scope_games.empty:
+        return {}
+    df = scope_games.copy()
+    tov = "TOV" if "TOV" in df.columns else "TO"
+    cols = ["GAME_ID", "TEAM_ID", "MIN", "FGA", "FG3A", "FTA", "OREB", tov]
+    g = df[cols].rename(columns={tov: "TOV"})
+    # Pair each team-game with its opponent's box to read opponent possessions.
+    m = g.merge(g, on="GAME_ID", suffixes=("", "_opp"))
+    m = m[m["TEAM_ID"] != m["TEAM_ID_opp"]]
+    m["OPP_POSS"] = (m["FGA_opp"] + 0.44 * m["FTA_opp"] + m["TOV_opp"] - m["OREB_opp"])
+    m["OPP_FG2A"] = m["FGA_opp"] - m["FG3A_opp"]
+    agg = m.groupby("TEAM_ID").agg(tm_mp=("MIN", "sum"),
+                                   opp_poss=("OPP_POSS", "sum"),
+                                   opp_fg2a=("OPP_FG2A", "sum"))
+    return {int(tid): row._asdict() for tid, row in
+            zip(agg.index, agg.itertuples(index=False))}
+
+
 def _roster_map(rosters: pd.DataFrame | None) -> dict[int, dict]:
     if rosters is None or rosters.empty:
         return {}
@@ -100,12 +127,16 @@ def _roster_map(rosters: pd.DataFrame | None) -> dict[int, dict]:
 
 def compute_player_stats(feeds_by_type: list[dict], team_map: dict,
                          rosters: pd.DataFrame | None = None,
+                         team_def: dict[int, dict] | None = None,
                          *, min_gp: int = 5, min_mpg: float = 8.0) -> list[dict]:
     """Return player-stats records for one scope.
 
     feeds_by_type : list of {'base','adv','bio'} dicts — one per season_type in
                     the scope (1 for reg/playoffs, 2 for 'all').
+    team_def      : per-team defensive totals from team_defense_aggregates(),
+                    used to derive STL%/BLK% (the Advanced feed omits them).
     """
+    team_def = team_def or {}
     base = _combine_base([f["base"] for f in feeds_by_type])
     adv  = _combine_adv([f["adv"] for f in feeds_by_type], [f["base"] for f in feeds_by_type])
     bio  = pd.concat([f["bio"] for f in feeds_by_type], ignore_index=True) \
@@ -138,6 +169,17 @@ def compute_player_stats(feeds_by_type: list[dict], team_map: dict,
         def safe(num, den, d=3):
             return rnd(num / den, d) if den else None
 
+        # STL% / BLK% (Basketball-Reference): the player's steals/blocks scaled to
+        # a full team's floor time, over the opponent's possessions / 2PA. The
+        # Advanced feed omits both, so they're derived from team_def totals here.
+        stl, blk, mp = float(r["STL"]), float(r["BLK"]), float(r["MIN"])
+        td = team_def.get(int(r["TEAM_ID"]))
+        stlp = blkp = None
+        if td and mp > 0:
+            floor5 = td["tm_mp"] / 5.0
+            stlp = rnd(100 * stl * floor5 / (mp * td["opp_poss"]), 1) if td["opp_poss"] else None
+            blkp = rnd(100 * blk * floor5 / (mp * td["opp_fg2a"]), 1) if td["opp_fg2a"] else None
+
         rec = {
             # identity
             "id": pid, "n": r["PLAYER_NAME"],
@@ -160,6 +202,7 @@ def compute_player_stats(feeds_by_type: list[dict], team_map: dict,
             "ftr":  safe(fta, fga),
             # Individual turnover rate: TOV per 100 possessions the player used.
             "tovp": safe(100 * float(r["TOV"]), fga + 0.44 * fta + float(r["TOV"]), 1),
+            "stlp": stlp, "blkp": blkp,
             # bio
             "ht": r.get("PLAYER_HEIGHT") or None,
             "wt": f"{r['PLAYER_WEIGHT']} lbs" if pd.notna(r.get("PLAYER_WEIGHT")) else None,
@@ -190,6 +233,7 @@ def compute_player_stats(feeds_by_type: list[dict], team_map: dict,
 # base           DataFrame  Base *totals*, summed across season types (exact).
 # adv            DataFrame  Advanced rates, minutes-weighted across season types.
 # bio            DataFrame  height/weight/age/college/draft, deduped by player.
+# team_def       dict   team_id -> {tm_mp, opp_poss, opp_fg2a} for STL%/BLK%.
 # rmap           dict   player_id -> {pos, jn, exp} from the team rosters.
 # _ADV_COLS      dict   short json key -> nba_api Advanced column name.
 # _PCT_ADV       set    advanced keys the API returns as 0-1 (scaled to % here).

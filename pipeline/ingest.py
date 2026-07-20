@@ -16,7 +16,6 @@ are incremental/cached there; the nightly orchestrator calls those separately.
 from __future__ import annotations
 
 import socket
-import time
 from pathlib import Path
 
 import pandas as pd
@@ -27,6 +26,37 @@ CACHE_DIR.mkdir(exist_ok=True)
 
 def _slug(season_type: str) -> str:
     return season_type.lower().replace(" ", "_")
+
+
+def _api_call(fn, *args, **kwargs):
+    """Shared backoff with the PBP fetcher — see nba_stints._api_call.
+
+    Every stats.nba.com call in this module goes through here. The endpoint
+    throttles hard during backfills (a whole season of PBP in one run), and its
+    throttle looks like either a read timeout or an empty body that surfaces as
+    a JSON "Expecting value" error. nba_stints' 5/15/45s schedule is what lets a
+    1,000-game pull finish clean; a shorter one just burns its retries inside
+    the same throttle window.
+    """
+    global _nba_stints
+    if _nba_stints is None:
+        import sys
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+        import nba_stints
+        _nba_stints = nba_stints
+    return _nba_stints._api_call(fn, *args, **kwargs)
+
+
+_nba_stints = None
+
+
+class IncompleteFetch(RuntimeError):
+    """A per-team pull finished with teams missing.
+
+    Raised instead of returning partial data so the cache is never written from
+    it: load_* only re-fetches when the file is absent, so a half-written pickle
+    would silently freeze the gap in place until someone deleted it by hand.
+    """
 
 
 def refresh_team_games(season: str, season_type: str = "Regular Season",
@@ -92,19 +122,24 @@ def refresh_player_feeds(season: str, season_type: str = "Regular Season",
     socket.setdefaulttimeout(timeout)
     st = _slug(season_type)
 
-    out = {
-        "base": leaguedashplayerstats.LeagueDashPlayerStats(
+    def _base():
+        return leaguedashplayerstats.LeagueDashPlayerStats(
             season=season, season_type_all_star=season_type,
             measure_type_detailed_defense="Base", per_mode_detailed="Totals",
-            timeout=timeout).get_data_frames()[0],
-        "adv": leaguedashplayerstats.LeagueDashPlayerStats(
+            timeout=timeout).get_data_frames()[0]
+
+    def _adv():
+        return leaguedashplayerstats.LeagueDashPlayerStats(
             season=season, season_type_all_star=season_type,
             measure_type_detailed_defense="Advanced", per_mode_detailed="PerGame",
-            timeout=timeout).get_data_frames()[0],
-        "bio": leaguedashplayerbiostats.LeagueDashPlayerBioStats(
+            timeout=timeout).get_data_frames()[0]
+
+    def _bio():
+        return leaguedashplayerbiostats.LeagueDashPlayerBioStats(
             season=season, season_type_all_star=season_type,
-            timeout=timeout).get_data_frames()[0],
-    }
+            timeout=timeout).get_data_frames()[0]
+
+    out = {"base": _api_call(_base), "adv": _api_call(_adv), "bio": _api_call(_bio)}
     for name, df in out.items():
         df.to_pickle(CACHE_DIR / f"player_{name}_{season}_{st}.pkl")
     print(f"  refreshed player feeds {season} {season_type}: "
@@ -137,23 +172,19 @@ def refresh_rosters(season: str, timeout: int = 60) -> pd.DataFrame:
     socket.setdefaulttimeout(timeout)
     frames, failed = [], []
     for t in _static_teams.get_teams():
-        # stats.nba.com intermittently times out; a silent miss would leave a
-        # whole team's players with no position, so retry before giving up.
-        for attempt in range(3):
-            try:
-                frames.append(commonteamroster.CommonTeamRoster(
-                    team_id=t["id"], season=season, timeout=timeout).get_data_frames()[0])
-                break
-            except Exception as e:
-                if attempt == 2:
-                    failed.append(t["abbreviation"])
-                    print(f"    [warn] roster {t['abbreviation']} failed after 3 tries: {e}")
-                else:
-                    time.sleep(2 * (attempt + 1))
+        # A silent miss would leave a whole team's players with no position.
+        try:
+            frames.append(_api_call(
+                lambda tid=t["id"]: commonteamroster.CommonTeamRoster(
+                    team_id=tid, season=season, timeout=timeout).get_data_frames()[0]))
+        except Exception as e:
+            failed.append(t["abbreviation"])
+            print(f"    [warn] roster {t['abbreviation']} failed: {e}")
+    if failed:
+        raise IncompleteFetch(f"rosters {season}: {len(failed)} teams missing: {failed}")
     df = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
     df.to_pickle(CACHE_DIR / f"rosters_{season}.pkl")
-    print(f"  refreshed rosters_{season}.pkl: {len(df)} players"
-          f"{f' ({len(failed)} teams missing: {failed})' if failed else ''}")
+    print(f"  refreshed rosters_{season}.pkl: {len(df)} players")
     return df
 
 
@@ -229,27 +260,24 @@ def refresh_shots(season: str, season_type: str = "Regular Season",
             "LOC_X", "LOC_Y", "SHOT_DISTANCE", "SHOT_MADE_FLAG", "SHOT_TYPE"]
     frames, failed = [], []
     for t in _static_teams.get_teams():
-        for attempt in range(3):
-            try:
-                df = shotchartdetail.ShotChartDetail(
-                    team_id=t["id"], player_id=0, season_nullable=season,
-                    season_type_all_star=season_type,
-                    context_measure_simple="FGA", timeout=timeout,
-                ).get_data_frames()[0]
-                if not df.empty:
-                    frames.append(df[keep])
-                break
-            except Exception as e:
-                if attempt == 2:
-                    failed.append(t["abbreviation"])
-                    print(f"    [warn] shots {t['abbreviation']} failed: {e}")
-                else:
-                    time.sleep(2 * (attempt + 1))
+        try:
+            df = _api_call(lambda tid=t["id"]: shotchartdetail.ShotChartDetail(
+                team_id=tid, player_id=0, season_nullable=season,
+                season_type_all_star=season_type,
+                context_measure_simple="FGA", timeout=timeout,
+            ).get_data_frames()[0])
+            if not df.empty:
+                frames.append(df[keep])
+        except Exception as e:
+            failed.append(t["abbreviation"])
+            print(f"    [warn] shots {t['abbreviation']} failed: {e}")
+    if failed:
+        raise IncompleteFetch(
+            f"shots {season} {season_type}: {len(failed)} teams missing: {failed}")
     out = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
     path = CACHE_DIR / f"shots_{season}_{_slug(season_type)}.pkl"
     out.to_pickle(path)
-    print(f"  refreshed {path.name}: {len(out):,} shots"
-          f"{f' ({len(failed)} teams missing: {failed})' if failed else ''}")
+    print(f"  refreshed {path.name}: {len(out):,} shots")
     return out
 
 

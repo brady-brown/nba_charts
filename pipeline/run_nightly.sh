@@ -2,7 +2,7 @@
 # run_nightly.sh — what cron actually calls.
 #
 # Rebuilds the site from fresh nba_api data and pushes only if something changed.
-# Netlify (GitHub backend) deploys on push, so "no new games" must produce no
+# Cloudflare Pages (GitHub backend) deploys on push, so "no new games" must produce no
 # commit — nightly.py guarantees that by stamping builds with the latest game
 # date rather than wall-clock time, making a quiet night byte-identical.
 #
@@ -40,4 +40,4 @@ git commit -m "Nightly data rebuild (games through ${STAMP})" || exit 1
 # the data is regenerate-everything, so a rebase can't lose anything meaningful.
 git pull --rebase --autostash origin main || { echo "pull failed"; exit 1; }
 git push origin main || { echo "push failed"; exit 1; }
-echo "pushed — Netlify will deploy"
+echo "pushed — Cloudflare Pages will deploy"
