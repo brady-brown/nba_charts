@@ -27,6 +27,8 @@
     .card h3 { margin: 0 0 2px; font-size: 1rem; font-weight: 800; }
     .card .sub { color: var(--muted); font-size: .8rem; margin-bottom: 10px; }
     .status { color: var(--muted); font-size: .85rem; padding: 20px 0; }
+    .note { color: var(--muted); font-size: .75rem; line-height: 1.45; margin-top: 8px; }
+    .note:empty { display: none; }
     .subject-head { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
     .subject-head .nm { font-size: 1.25rem; font-weight: 900; }
     .subject-head .meta { color: var(--muted); font-size: .82rem; }
@@ -83,6 +85,7 @@
       <div class="sub" id="density-sub"></div>
       <div id="density-status" class="status"></div>
       <div id="density-chart"></div>
+      <div id="density-note" class="note"></div>
     </div>
   </div>
 
@@ -98,6 +101,7 @@
 
 <script src="js/common.js"></script>
 <script src="js/zone-chart.js"></script>
+<script src="js/court.js"></script>
 <script>
 let INDEX = null, SEASON = null, curScope = "reg", curSlug = null, curPlayer = "";
 const TEAM_CACHE = {};
@@ -144,6 +148,7 @@ async function reload() {
     document.getElementById("zone-chart").innerHTML =
       `<div class="status">No shot data for this scope.</div>`;
     document.getElementById("density-status").textContent = "";
+    document.getElementById("density-note").textContent = "";
     document.getElementById("density-chart").innerHTML = "";
     tSel.innerHTML = "";
     return;
@@ -222,72 +227,37 @@ function render() {
   renderDensity(d, att);
 }
 
-// Density is the only thing needing Plotly, so it loads on demand (4.6MB).
+// Court geometry and the heatmap itself live in js/court.js — this page used to
+// carry its own copy of both and the two had already drifted apart.
+// Plotly is only needed here, so court.js lazy-loads it (4.6MB) on first render.
 async function renderDensity(d, att) {
   const status = document.getElementById("density-status");
   const el = document.getElementById("density-chart");
   document.getElementById("density-sub").textContent =
     curPlayer ? `${att} attempts` : `${att} team attempts`;
 
+  const note = document.getElementById("density-note");
   const pi = curPlayer ? d.players.indexOf(curPlayer) : -1;
-  const xs = [], ys = [];
-  for (let i = 0; i < d.shots.length; i += 5) {
-    if (pi >= 0 && d.shots[i + 4] !== pi) continue;
-    xs.push(d.shots[i + 1] / 10);
-    ys.push(d.shots[i + 2] / 10);
-  }
+  const { xs, ys } = Court.xyFor(d.shots, pi);
+  note.textContent = "";
   if (!xs.length) { status.textContent = "No shots."; el.innerHTML = ""; return; }
 
   status.textContent = "Loading chart…";
-  let Plotly;
-  try { Plotly = await ensurePlotly(); }
-  catch { status.textContent = "Chart library failed to load."; return; }
+  const ok = await Court.renderDensity(el, xs, ys, 400);
+  if (!ok) { status.textContent = "Chart library failed to load."; return; }
   status.textContent = "";
 
-  const traces = [
-    // Plotly's built-in YlOrRd runs dark-red -> pale-yellow as z goes 0 -> 1,
-    // i.e. the reverse of the usual heat-map reading. Without reversescale the
-    // empty floor renders as the hottest colour and the rim as the coldest.
-    { type: "histogram2dcontour", x: xs, y: ys, colorscale: "YlOrRd", reversescale: true,
-      showscale: false, ncontours: 20, hoverinfo: "skip",
-      contours: { coloring: "fill", showlines: false },
-      xbins: { start: -25, end: 25, size: 2 }, ybins: { start: -5, end: 32, size: 2 }, zmin: 0 },
-    ...courtTraces("rgba(15,23,42,0.35)"),
-  ];
-  Plotly.react(el, traces, {
-    paper_bgcolor: "#FFFFFF", plot_bgcolor: "#FFFFFF",
-    height: 400, margin: { l: 10, r: 10, t: 10, b: 10 },
-    showlegend: false, dragmode: false,
-    xaxis: { range: [-26, 26], visible: false, scaleanchor: "y", scaleratio: 1, constrain: "domain" },
-    yaxis: { range: [-6, 32], visible: false, constrain: "domain" },
-  }, { displaylogo: false, staticPlot: true });
-}
-
-// NBA half-court outline in feet, hoop at the origin (matches LOC_X/LOC_Y).
-function courtTraces(lc) {
-  const S = [], ln = (x0, y0, x1, y1) => S.push({ x: [x0, x1], y: [y0, y1] });
-  const arcPts = (cx, cy, r, t0, t1, n = 80) => {
-    const x = [], y = [];
-    for (let i = 0; i < n; i++) {
-      const t = (t0 + (t1 - t0) * i / (n - 1)) * Math.PI / 180;
-      x.push(cx + r * Math.cos(t)); y.push(cy + r * Math.sin(t));
-    }
-    return { x, y };
-  };
-  const BASE = -5.25;                      // baseline, relative to the hoop
-  ln(-25, BASE, 25, BASE); ln(-25, BASE, -25, 32); ln(25, BASE, 25, 32);
-  ln(-3, -4.25, 3, -4.25);                 // backboard
-  S.push(arcPts(0, 0, 0.75, 0, 360));      // rim
-  S.push(arcPts(0, 0, 4, 0, 180));         // restricted area
-  ln(-8, BASE, -8, 13.75); ln(8, BASE, 8, 13.75); ln(-8, 13.75, 8, 13.75);  // paint (16ft)
-  S.push(arcPts(0, 13.75, 6, 0, 180));     // free-throw circle
-  const CORNER = 22, R3 = 23.75;
-  const junc = Math.sqrt(R3 * R3 - CORNER * CORNER);
-  const ang = Math.atan2(junc, CORNER) * 180 / Math.PI;
-  ln(-CORNER, BASE, -CORNER, junc); ln(CORNER, BASE, CORNER, junc);
-  S.push(arcPts(0, 0, R3, ang, 180 - ang));
-  return S.map(s => ({ type: "scatter", x: s.x, y: s.y, mode: "lines",
-                       line: { color: lc, width: 1.6 }, hoverinfo: "skip", showlegend: false }));
+  // Before 2010-11 the scorer's table logged rim attempts with no coordinate at
+  // all, so they all land on (0,0). How often depends on the arena — in 2002-03
+  // it ranges from 11% of a team's shots to 33% — so measure it per subject
+  // rather than caveating by season. Say so; otherwise the bullseye reads as a bug.
+  const sentinel = Court.sentinelShare(xs, ys);
+  if (sentinel >= 0.05) {
+    note.textContent =
+      `${(sentinel * 100).toFixed(0)}% of these attempts were recorded at the rim with no `
+      + `coordinate — the scorer's table did not capture one for dunks, layups and tip-ins `
+      + `in this era. They stack onto the single point under the basket.`;
+  }
 }
 
 document.addEventListener("DOMContentLoaded", init);

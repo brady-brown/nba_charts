@@ -14,6 +14,8 @@
      Court.renderDensity(el, xs, ys)          → draw the density heatmap (lazy Plotly)
      Court.xyFor(shots, playerIdx)            → pull one player's coords out of the
                                                 flat [game,x,y,made,player] array
+     Court.sentinelShare(xs, ys)              → fraction of shots with no recorded
+                                                coordinate (see NO-COORDINATE below)
    ════════════════════════════════════════════════════════════════════════ */
 const Court = (function () {
   "use strict";
@@ -67,23 +69,73 @@ const Court = (function () {
     return { xs, ys };
   }
 
+  /* ── NO-COORDINATE SHOTS, and why the scale is clipped ──────────────────
+     Before 2010-11, stats.nba.com recorded every rim attempt (dunk, layup,
+     tip-in) with SHOT_DISTANCE 0 and LOC_X/LOC_Y of exactly (0,0) — it knew
+     the shot was at the rim but never captured where. That is 25% of a
+     typical 2000s season and 36% of 1996-97, all piled on one point.
+
+     The damage is to the colour ramp, not the data. Plotly scales z linearly
+     from 0 to the largest bin; in 1996-97 that bin holds 52% of the team's
+     shots and is 56x the next one, so every other bin lands in the bottom 2%
+     of the ramp and the court reads as a single dot at the rim. Anchoring the
+     ramp to a high percentile of the *occupied* bins instead keeps the rim
+     saturated — it genuinely is the hottest spot — while giving the paint,
+     mid-range and arc a real gradient. Modern seasons gain from this too:
+     2024-25's top bin is only 5% of shots, but the ramp was still pinned to it.
+
+     We do not invent coordinates for the (0,0) shots. Callers that want to
+     caveat an old season can ask sentinelShare() how many there were. */
+  const XBINS = { start: -25, end: 25, size: 2 };
+  const YBINS = { start: -5, end: 32, size: 2 };
+  const CLIP = 0.98;           // percentile of occupied bins that saturates
+
+  /** Count into the same grid Plotly will use, then take the CLIP percentile.
+      Approximate by design — this only picks a colour ceiling. */
+  function densityCeiling(xs, ys) {
+    const nx = Math.ceil((XBINS.end - XBINS.start) / XBINS.size);
+    const ny = Math.ceil((YBINS.end - YBINS.start) / YBINS.size);
+    const counts = new Int32Array(nx * ny);
+    for (let i = 0; i < xs.length; i++) {
+      const ix = Math.floor((xs[i] - XBINS.start) / XBINS.size);
+      const iy = Math.floor((ys[i] - YBINS.start) / YBINS.size);
+      if (ix >= 0 && ix < nx && iy >= 0 && iy < ny) counts[iy * nx + ix]++;
+    }
+    const occupied = Array.from(counts).filter(c => c > 0).sort((a, b) => a - b);
+    if (!occupied.length) return 1;
+    return Math.max(1, occupied[Math.min(occupied.length - 1,
+                                         Math.floor(occupied.length * CLIP))]);
+  }
+
+  /** Fraction of shots sitting on the (0,0) "no coordinate captured" sentinel. */
+  function sentinelShare(xs, ys) {
+    if (!xs.length) return 0;
+    let n = 0;
+    for (let i = 0; i < xs.length; i++) if (xs[i] === 0 && ys[i] === 0) n++;
+    return n / xs.length;
+  }
+
   /** Density heatmap. Plotly is lazy-loaded (4.6MB) — only on first render. */
   async function renderDensity(el, xs, ys, height = 360) {
     if (!xs.length) { el.innerHTML = ""; return false; }
     let Plotly;
     try { Plotly = await ensurePlotly(); } catch { return false; }
+    const zmax = densityCeiling(xs, ys);
     Plotly.react(el, [
       // Plotly's built-in YlOrRd runs dark-red -> pale-yellow as z goes 0 -> 1,
       // the reverse of the usual heat-map reading. Without reversescale the empty
       // floor renders as the hottest colour and the rim as the coldest.
       { type: "histogram2dcontour", x: xs, y: ys, colorscale: "YlOrRd", reversescale: true,
-        showscale: false, ncontours: 18, hoverinfo: "skip",
-        contours: { coloring: "fill", showlines: false },
-        xbins: { start: -25, end: 25, size: 2 }, ybins: { start: -5, end: 32, size: 2 }, zmin: 0 },
+        showscale: false, hoverinfo: "skip",
+        // Explicit contour levels rather than ncontours: the bands have to line up
+        // with the clipped ceiling, and anything above it folds into the top band.
+        contours: { coloring: "fill", showlines: false,
+                    start: 0, end: zmax, size: zmax / 18 },
+        xbins: XBINS, ybins: YBINS, zauto: false, zmin: 0, zmax },
       ...traces("rgba(15,23,42,0.35)"),
     ], layout(height), { displaylogo: false, staticPlot: true });
     return true;
   }
 
-  return { traces, layout, renderDensity, xyFor, arcPts };
+  return { traces, layout, renderDensity, xyFor, arcPts, sentinelShare };
 })();

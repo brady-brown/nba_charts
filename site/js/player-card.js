@@ -103,7 +103,8 @@ const PlayerCard = (function () {
         <div id="pcx-note" class="pcx-note"></div>
         <div class="pcx-cg" id="pcx-cg" style="display:none">
           <div class="pcx-cc"><div class="pcx-ct" id="pcx-zt">Zone efficiency</div><div id="pcx-zone"></div></div>
-          <div class="pcx-cc"><div class="pcx-ct">Shot density</div><div id="pcx-dens"></div></div>
+          <div class="pcx-cc"><div class="pcx-ct">Shot density</div><div id="pcx-dens"></div>
+            <div id="pcx-dens-note" class="pcx-note"></div></div>
         </div>
       </div></div>`;
     document.body.appendChild(el);
@@ -250,6 +251,7 @@ const PlayerCard = (function () {
     document.getElementById("pcx-zt").textContent =
       `Zone efficiency — ${made}/${att} FG (${(made / att * 100).toFixed(1)}%)`;
     note.textContent = "";
+    document.getElementById("pcx-dens-note").textContent = "";
     document.getElementById("pcx-cg").style.display = "";
 
     // rAF so the containers have layout before the charts measure them.
@@ -260,9 +262,20 @@ const PlayerCard = (function () {
         });
       } catch (e) { console.error("zone chart:", e); }
       const { xs, ys } = Court.xyFor(shots.shots, pi);
-      const ok = await Court.renderDensity(document.getElementById("pcx-dens"), xs, ys, 320);
-      if (!ok) document.getElementById("pcx-dens").innerHTML =
-        `<div class="pcx-note">Density chart unavailable.</div>`;
+      const dens = document.getElementById("pcx-dens");
+      const densNote = document.getElementById("pcx-dens-note");
+      const ok = await Court.renderDensity(dens, xs, ys, 320);
+      if (!ok) {
+        dens.innerHTML = `<div class="pcx-note">Density chart unavailable.</div>`;
+        return;
+      }
+      // This era logged rim attempts without a coordinate — they pile onto
+      // (0,0). Same caveat the Shot Charts page carries; see court.js.
+      const sentinel = Court.sentinelShare(xs, ys);
+      densNote.textContent = sentinel >= 0.05
+        ? `${(sentinel * 100).toFixed(0)}% of these attempts were recorded at the rim `
+          + `with no coordinate, and stack onto one point.`
+        : "";
     });
   }
 
