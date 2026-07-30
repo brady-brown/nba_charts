@@ -105,6 +105,25 @@ _ABBR_FIX = {"GS": "GSW", "SA": "SAS", "NO": "NOP", "NY": "NYK",
              "PHO": "PHX", "BRK": "BKN"}
 
 
+# Franchises whose conference in some earlier era differs from today's, as
+# team_id -> ((last season played in that conference, conference), …). Exactly
+# one entry since 1996-97: New Orleans was an Eastern team from its 2002-03
+# founding until the 2004-05 realignment moved it West and gave its East slot to
+# the expansion Charlotte Bobcats. Everything else that relocated stayed in its
+# conference (Seattle→OKC and Vancouver→Memphis West, New Jersey→Brooklyn East).
+_CONF_HISTORY = {1610612740: (("2003-04", "East"),)}
+
+
+def conference_for(team_id: int, season_key: str, default: str | None) -> str | None:
+    """Conference a franchise played in during `season_key` (today's, unless
+    _CONF_HISTORY says it was elsewhere back then). Season keys sort
+    lexicographically, so a plain string compare is the era test."""
+    for last_season, conf in _CONF_HISTORY.get(team_id, ()):
+        if season_key <= last_season:
+            return conf
+    return default
+
+
 def build_team_map() -> dict[str, dict]:
     from nba_api.stats.static import teams as _static_teams
     out: dict[str, dict] = {}
@@ -115,6 +134,45 @@ def build_team_map() -> dict[str, dict]:
             "name": t["full_name"],
             "conf": "East" if abbr in _EAST else "West",
         }
+    return out
+
+
+def season_team_map(season_key: str, games, base: dict[str, dict] | None = None) -> dict[str, dict]:
+    """Era-correct abbreviation -> {id, name, conf} for one season.
+
+    build_team_map() only knows the 30 franchises as they exist *today*, keyed by
+    today's abbreviation, so every historical identity missed the lookup — SEA,
+    VAN, NJN, CHH, NOH/NOK, the 1996-97 Washington Bullets. A miss cost those
+    teams their conference (dropping them out of the conference filter) and left
+    their players labelled with the bare abbreviation ("SEA"), which then broke
+    the per-team slug the player card fetches shot data by.
+
+    Franchise ids are stable across relocations and the team game log carries the
+    season's real name and abbreviation, so identity comes from the data and only
+    the conference is looked up by id. Each franchise appears exactly once, under
+    the abbreviation it actually used that season, so an id -> name map built off
+    `.values()` is unambiguous.
+    """
+    base = build_team_map() if base is None else base
+    conf_by_id = {v["id"]: v["conf"] for v in base.values()}
+
+    out: dict[str, dict] = {}
+    if games is not None and not games.empty:
+        cols = ["TEAM_ID", "TEAM_ABBREVIATION", "TEAM_NAME"]
+        for tid, abbr, name in games[cols].drop_duplicates("TEAM_ID").itertuples(index=False):
+            tid = int(tid)
+            out[_ABBR_FIX.get(abbr, abbr)] = {
+                "id":   tid,
+                "name": name,
+                "conf": conference_for(tid, season_key, conf_by_id.get(tid)),
+            }
+
+    # Franchises that didn't play this season (or that we have no log for) keep
+    # their present-day entry, so a lookup never comes back empty.
+    seen = {v["id"] for v in out.values()}
+    for abbr, meta in base.items():
+        if meta["id"] not in seen:
+            out[abbr] = {**meta, "conf": conference_for(meta["id"], season_key, meta["conf"])}
     return out
 
 
@@ -187,3 +245,5 @@ def rnd(v, d):
 # SCOPES          dict   scope key -> (nba_api season_type list, filename suffix).
 # _EAST           set    team abbreviations in the Eastern Conference.
 # _ABBR_FIX       dict   nba_api static abbr -> stats-endpoint abbr.
+# _CONF_HISTORY   dict   team_id -> ((last season, conference), …) for franchises
+#                        that have switched conference since 1996-97.

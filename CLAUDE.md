@@ -77,6 +77,13 @@ that `populateNav()` fills. Adding a page is a one-line edit there.
   `GARBAGE_TIME_REMAINING`, `MIN_STINT_POSS` must equal `nba_rapm.compute_rapm`'s defaults.
 - **Two slugify implementations must agree**: `build_common.slugify` and the one
   in `site/js/common.js`. Per-team JSON files are fetched by that slug.
+- **Team identity is per-season, never present-day.** Builders resolve teams
+  through `build_site._season_map()` → `build_common.season_team_map()`, which
+  takes name/abbreviation from that season's game log. `build_team_map()` alone
+  only knows today's 30 franchises under today's abbreviations, so SEA/VAN/NJN/
+  CHH/NOK lose their conference, players get labelled with a bare abbreviation,
+  and the per-team slug the player card fetches by stops resolving. Conference
+  comes from the franchise id (`_CONF_HISTORY` covers the one team that switched).
 - **Zone geometry lives in two places that must match**: `pipeline/zones.py`
   `classify()` and `site/js/zone-chart.js` `classifyZone()`. Change an arc and
   re-check both — plus the label positions, which must classify into their own zone.
@@ -108,17 +115,27 @@ The GitHub Actions workflow does the same thing on a runner, restoring
 `stint_cache/` from cache since `nba_api` serves PBP one game at a time and a
 cold runner would re-pull ~1,230 games.
 
-## Current state (as of 2026-07-17, uncommitted)
+## Current state (as of 2026-07-30, uncommitted)
 
-`site/data/` holds **2016-17 through 2025-26** (~22MB/season). The five oldest
-are untracked backfill:
+`site/data/` holds **1996-97 through 2025-26** — all 30 seasons in
+`DEFAULT_SEASONS`, complete (RAPM included), ~582MB total. That list drives the
+season dropdown and decides which season `_headers` treats as live, so extending
+history further back is a one-line edit there plus a build.
 
-- **2016-17** — complete (rebuilt 2026-07-17).
-- **2017-18, 2018-19** — everything except `player-impact.json`; the RAPM pkl
-  (`cache/rapm_2017_18_...` / `..._2018_19_...`) hasn't been fit, so `build_impact`
-  skips. Fit it with `nightly.py --season 2017-18` (without `--skip-rapm`).
-- **2019-20 onward** — complete.
+Every season was re-exported on 2026-07-30 for the per-season team identity fix
+(see the Invariants entry), which renamed the per-team JSON of every relocated or
+rebranded franchise to its era-correct slug — including the Clippers, who are
+`la-clippers` from 2015-16 (the NBA's own name for them since the rebrand) and
+`los-angeles-clippers` before that.
 
-`DEFAULT_SEASONS` also lists 2015-16, 2014-15, 2013-14, which have no data
-directories yet — that list drives the season dropdown and decides which season
-`_headers` treats as live, so extending history is a one-line edit there plus a build.
+Two known gaps, both predating that work and neither a build bug:
+
+- The cached **shot feeds for 2019-20 and 2020-21 are missing whole teams**
+  (2019-20 NYK; 2020-21 BKN/MIN, plus DAL/BOS in the playoffs), so those teams
+  404 on Shot Charts and in the player card. `nba_api` returned short — fixing it
+  needs a re-ingest (`nightly.py --season 2019-20` with ingest enabled), not a
+  re-export.
+- A handful of **RAPM rows carry a player id where the name should be** and no
+  team (1–2 per season survive the 100-possession cut). They land in
+  `player-impact.json` but the page merges impact by id into Player Stats rows,
+  so they never render.

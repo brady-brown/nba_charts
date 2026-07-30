@@ -31,8 +31,40 @@ import pandas as pd
 
 from build_common import (ADJUST_SCOPES, CACHE_DIR, DATA_DIR, DEFAULT_SEASONS, ONOFF_SCOPES, SCOPES,
                           build_team_map, rnd, scope_filename, season_compact,
-                          slugify, write_json)
+                          season_team_map, slugify, write_json)
 from lineups import SIZES as SIZES_PUBLISHED
+
+
+# ===========================================================================
+# Team identity, as of the season being built
+# ===========================================================================
+_SEASON_MAPS: dict[str, dict] = {}
+
+
+def _season_map(season_key: str, base_map: dict) -> dict:
+    """The team map every build_* function actually uses.
+
+    The caller hands in build_team_map()'s present-day table; this swaps in the
+    identities that season really had (Sonics, not Thunder) so historical teams
+    and their players don't fall out of every by-team lookup. Cached per season —
+    the builders each ask for it, and it costs a game-log read.
+    """
+    if season_key not in _SEASON_MAPS:
+        from ingest import load_scope_games
+        games = load_scope_games(season_key, ["Regular Season", "Playoffs"], refresh=False)
+        _SEASON_MAPS[season_key] = season_team_map(season_key, games, base_map)
+    return _SEASON_MAPS[season_key]
+
+
+def prune_stale(directory, keep: set[str]):
+    """Delete per-team JSON in `directory` we no longer write. A team that
+    renames (Bobcats -> Hornets) changes slug, and the old file would otherwise
+    linger forever as a second, stale copy of that franchise's season."""
+    if not keep or not directory.exists():   # nothing written = nothing to trust
+        return
+    for p in directory.glob("*.json"):
+        if p.name not in keep:
+            p.unlink()
 
 
 # ===========================================================================
@@ -54,6 +86,7 @@ def build_impact(season_key: str, team_map: dict, *, min_poss_emit: int = 100,
         print(f"  [skip] player-impact: {pkl.name} not found")
         return None
 
+    team_map = _season_map(season_key, team_map)
     df = pd.read_pickle(pkl).copy()
 
     feat = [c for c in ["PTS_100", "AST_100", "STL_100", "BLK_100", "TOV_100", "REB_100"]
@@ -157,6 +190,7 @@ def build_team_stats(season_key: str, team_map: dict, *, refresh: bool = False):
         for st in {st for types, _ in SCOPES.values() for st in types}:
             refresh_team_games(season_key, st)
 
+    team_map = _season_map(season_key, team_map)
     for scope, (season_types, _suffix) in SCOPES.items():
         games = load_scope_games(season_key, season_types, refresh=False)
         if games.empty:
@@ -189,6 +223,7 @@ def build_player_stats(season_key: str, team_map: dict, *, refresh: bool = False
                 print(f"  [warn] player feeds {st}: {e}")
     rosters = load_rosters(season_key, refresh=refresh)
 
+    team_map = _season_map(season_key, team_map)
     for scope, (season_types, _suffix) in SCOPES.items():
         feeds = [f for f in (load_player_feeds(season_key, st) for st in season_types) if f]
         if not feeds:
@@ -253,7 +288,7 @@ def build_lineups(season_key: str, team_map: dict, *, refresh: bool = False):
                                        base["PLAYER_NAME"])))
 
     # id -> display name, so the dropdown shows real team names.
-    id_to_name = {v["id"]: v["name"] for v in team_map.values()}
+    id_to_name = {v["id"]: v["name"] for v in _season_map(season_key, team_map).values()}
     team_ids = sorted({t for s in by_scope.values() for t in s})
 
     out_dir = DATA_DIR / season_key / "lineups"
@@ -275,6 +310,7 @@ def build_lineups(season_key: str, team_map: dict, *, refresh: bool = False):
                    **{scope: by_scope.get(scope, {}).get(tid, {}) for scope in SCOPES}}
         write_json_quiet(payload, f"{slug}.json", out_dir)
 
+    prune_stale(out_dir, {f"{s}.json" for s in slugs.values()})
     n_combos = sum(len(v) for s in by_scope.values() for t in s.values() for v in t.values())
     print(f"  lineups/{{slug}}.json           {len(teams)} teams, {n_combos:,} combos")
 
@@ -346,7 +382,7 @@ def build_shots(season_key: str, team_map: dict, *, refresh: bool = False):
         print("  [skip] shots: no data")
         return
 
-    id_to_name = {v["id"]: v["name"] for v in team_map.values()}
+    id_to_name = {v["id"]: v["name"] for v in _season_map(season_key, team_map).values()}
     index = {"zones": ZONE_NAMES, "scopes": {}}
 
     for scope, (season_types, _sfx) in SCOPES.items():
@@ -359,6 +395,7 @@ def build_shots(season_key: str, team_map: dict, *, refresh: bool = False):
         out_dir = DATA_DIR / season_key / "shots" / scope
         for tid, p in payloads.items():
             write_json_quiet(p, f"{p['slug']}.json", out_dir)
+        prune_stale(out_dir, {f"{p['slug']}.json" for p in payloads.values()})
 
         # Slim index: what the dropdown needs, nothing more (B3).
         index["scopes"][scope] = {
@@ -388,7 +425,7 @@ def build_onoff(season_key: str, team_map: dict, *, refresh: bool = False):
     from ingest import load_shots, load_stints
     from onoff import build_payloads
 
-    id_to_name = {v["id"]: v["name"] for v in team_map.values()}
+    id_to_name = {v["id"]: v["name"] for v in _season_map(season_key, team_map).values()}
     full_names = {}
     for st in {s for types, _ in SCOPES.values() for s in types}:
         from ingest import load_player_feeds
@@ -427,6 +464,7 @@ def build_onoff(season_key: str, team_map: dict, *, refresh: bool = False):
             slug = slugify(p["team"])
             write_json_quiet(p, f"{slug}.json", out_dir)
             entries.append([p["team"], slug])
+        prune_stale(out_dir, {f"{slug}.json" for _team, slug in entries})
         index["scopes"][scope] = {"teams": sorted(entries)}
         n_sh = sum(len(p["shots"]) // 4 for p in payloads.values())
         n_st = sum(len(p["stints"]) // 10 for p in payloads.values())
