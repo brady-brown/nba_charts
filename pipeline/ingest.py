@@ -258,24 +258,35 @@ def refresh_shots(season: str, season_type: str = "Regular Season",
     keep = ["GAME_ID", "GAME_DATE", "PLAYER_ID", "PLAYER_NAME", "TEAM_ID",
             "PERIOD", "MINUTES_REMAINING", "SECONDS_REMAINING",
             "LOC_X", "LOC_Y", "SHOT_DISTANCE", "SHOT_MADE_FLAG", "SHOT_TYPE"]
-    frames, failed = [], []
-    for t in _static_teams.get_teams():
-        try:
-            df = _api_call(lambda tid=t["id"]: shotchartdetail.ShotChartDetail(
-                team_id=tid, player_id=0, season_nullable=season,
-                season_type_all_star=season_type,
-                context_measure_simple="FGA", timeout=timeout,
-            ).get_data_frames()[0])
-            if not df.empty:
-                frames.append(df[keep])
-        except Exception as e:
-            failed.append(t["abbreviation"])
-            print(f"    [warn] shots {t['abbreviation']} failed: {e}")
-    if failed:
-        raise IncompleteFetch(
-            f"shots {season} {season_type}: {len(failed)} teams missing: {failed}")
-    out = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
     path = CACHE_DIR / f"shots_{season}_{_slug(season_type)}.pkl"
+    frames, failed = [], _static_teams.get_teams()
+    for sweep in range(2):                # stats.nba.com times out a team or two most runs
+        pending, failed = failed, []
+        if sweep and pending:
+            print(f"    retrying {len(pending)} teams after a pause")
+            time.sleep(60)
+        for t in pending:
+            try:
+                df = _api_call(lambda tid=t["id"]: shotchartdetail.ShotChartDetail(
+                    team_id=tid, player_id=0, season_nullable=season,
+                    season_type_all_star=season_type,
+                    context_measure_simple="FGA", timeout=timeout,
+                ).get_data_frames()[0])
+                if not df.empty:
+                    frames.append(df[keep])
+            except Exception as e:
+                failed.append(t)
+                print(f"    [warn] shots {t['abbreviation']} failed: {e}")
+    if failed:
+        # One team timing out shouldn't cost the other 29 their new shots, so it
+        # keeps its last good rows. With nothing to keep, refuse the partial pull.
+        names = [t["abbreviation"] for t in failed]
+        if not path.exists():
+            raise IncompleteFetch(f"shots {season} {season_type}: {len(failed)} teams missing: {names}")
+        prior = pd.read_pickle(path)
+        frames.append(prior.loc[prior["TEAM_ID"].isin([t["id"] for t in failed]), keep])
+        print(f"    [warn] kept last good shots for {names}")
+    out = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
     out.to_pickle(path)
     print(f"  refreshed {path.name}: {len(out):,} shots")
     return out
