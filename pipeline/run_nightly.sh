@@ -2,6 +2,8 @@
 # run_nightly.sh — what the LaunchAgent calls (see com.bradybrown.nba-nightly.plist).
 #
 # Runs from this Mac because stats.nba.com doesn't answer GitHub-hosted runners.
+# It lives in its own clone at ~/nba-nightly/nba_charts, because macOS won't let a
+# LaunchAgent read ~/Documents, and that clone only ever builds committed code.
 # Rebuilds the live season from fresh nba_api data and pushes only if something
 # changed. Cloudflare deploys on push, so "no new games" must produce no commit —
 # nightly.py guarantees that by stamping builds with the latest game date rather
@@ -14,7 +16,7 @@ set -uo pipefail
 
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PYTHON="$REPO/../nba_api/.venv/bin/python"
+PYTHON="$REPO/../.venv/bin/python"
 LOG="$HOME/Library/Logs/nba-nightly.log"
 LOCK="/tmp/nba-nightly.lock"
 
@@ -42,7 +44,7 @@ if ! mkdir "$LOCK" 2>/dev/null; then
 fi
 trap 'rmdir "$LOCK"' EXIT
 
-# The active gh login can't write to this repo, so push as its owner explicitly.
+# The active gh login can't see this private repo, so git talks to GitHub as its owner.
 as_owner() {
   git -c credential.helper= -c credential.https://github.com.helper= \
       -c 'credential.helper=!f() { echo username=brady-brown; echo "password=$(gh auth token -u brady-brown)"; }; f' "$@"
@@ -51,6 +53,7 @@ as_owner() {
 say "=== nightly start ($SEASON) ==="
 cd "$REPO" || fail "no repo at $REPO"
 [ -x "$PYTHON" ] || fail "no venv at $PYTHON"
+as_owner pull -q --rebase --autostash origin main || fail "pull failed"
 
 "$PYTHON" -u pipeline/nightly.py --season "$SEASON" || fail "build failed, see $LOG"
 
@@ -65,7 +68,7 @@ else
 fi
 
 # A commit from a night whose push failed also goes out here.
-git fetch -q origin main 2>/dev/null || true
+as_owner fetch -q origin main 2>/dev/null || true
 if [ -z "$(git log --oneline origin/main..HEAD 2>/dev/null)" ]; then
   say "nothing to push"
   say "=== nightly done ==="
@@ -73,7 +76,7 @@ if [ -z "$(git log --oneline origin/main..HEAD 2>/dev/null)" ]; then
 fi
 
 # The data is regenerate-everything, so a rebase can't lose anything meaningful.
-git pull -q --rebase --autostash origin main || fail "pull failed"
+as_owner pull -q --rebase --autostash origin main || fail "pull failed"
 as_owner push -q origin main || fail "push failed"
 say "pushed — Cloudflare will deploy"
 say "=== nightly done ==="

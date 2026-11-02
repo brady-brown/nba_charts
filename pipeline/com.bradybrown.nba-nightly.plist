@@ -6,6 +6,9 @@
   06:00 local, October through June. launchd fires a missed calendar job once on
   the next wake, so a closed lid at 06:00 delays the run rather than skipping it.
 
+  Runs from the clone at ~/nba-nightly/nba_charts (venv at ~/nba-nightly/.venv):
+  macOS won't let a LaunchAgent read ~/Documents.
+
   Install:
     cp pipeline/com.bradybrown.nba-nightly.plist ~/Library/LaunchAgents/
     launchctl bootstrap gui/$UID ~/Library/LaunchAgents/com.bradybrown.nba-nightly.plist
@@ -23,11 +26,11 @@
 
   <key>ProgramArguments</key>
   <array>
-    <string>/Users/bradybrown/Documents/projects/nba_charts/pipeline/run_nightly.sh</string>
+    <string>/Users/bradybrown/nba-nightly/nba_charts/pipeline/run_nightly.sh</string>
   </array>
 
   <key>WorkingDirectory</key>
-  <string>/Users/bradybrown/Documents/projects/nba_charts</string>
+  <string>/Users/bradybrown/nba-nightly/nba_charts</string>
 
   <key>StartCalendarInterval</key>
   <array>

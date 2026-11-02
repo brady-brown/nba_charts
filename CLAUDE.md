@@ -112,7 +112,10 @@ python -m http.server 8000 --directory site   # preview
 
 `pipeline/run_nightly.sh` is the nightly: a LaunchAgent on the MacBook runs it at
 06:00, October through June (build → commit → rebase → push), for the live season
-only. See `pipeline/com.bradybrown.nba-nightly.plist`. The GitHub Actions workflow is
+only, from a separate clone at `~/nba-nightly/nba_charts` with its own `.venv` and
+caches, because macOS won't let a LaunchAgent read `~/Documents`. So push pipeline
+changes to `main` for the nightly to pick them up. See
+`pipeline/com.bradybrown.nba-nightly.plist`. The GitHub Actions workflow is
 disabled because stats.nba.com doesn't answer GitHub-hosted runners: it never
 succeeded and used up the private-repo minutes quota every month.
 
