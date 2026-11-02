@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  LaunchAgent for pipeline/run_nightly.sh.
+
+  06:00 local, October through June. launchd fires a missed calendar job once on
+  the next wake, so a closed lid at 06:00 delays the run rather than skipping it.
+
+  Install:
+    cp pipeline/com.bradybrown.nba-nightly.plist ~/Library/LaunchAgents/
+    launchctl bootstrap gui/$UID ~/Library/LaunchAgents/com.bradybrown.nba-nightly.plist
+
+  Run it now:
+    launchctl kickstart -p gui/$UID/com.bradybrown.nba-nightly
+
+  Remove:
+    launchctl bootout gui/$UID/com.bradybrown.nba-nightly
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.bradybrown.nba-nightly</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/bradybrown/Documents/projects/nba_charts/pipeline/run_nightly.sh</string>
+  </array>
+
+  <key>WorkingDirectory</key>
+  <string>/Users/bradybrown/Documents/projects/nba_charts</string>
+
+  <key>StartCalendarInterval</key>
+  <array>
+    <dict><key>Month</key><integer>10</integer><key>Hour</key><integer>6</integer><key>Minute</key><integer>0</integer></dict>
+    <dict><key>Month</key><integer>11</integer><key>Hour</key><integer>6</integer><key>Minute</key><integer>0</integer></dict>
+    <dict><key>Month</key><integer>12</integer><key>Hour</key><integer>6</integer><key>Minute</key><integer>0</integer></dict>
+    <dict><key>Month</key><integer>1</integer><key>Hour</key><integer>6</integer><key>Minute</key><integer>0</integer></dict>
+    <dict><key>Month</key><integer>2</integer><key>Hour</key><integer>6</integer><key>Minute</key><integer>0</integer></dict>
+    <dict><key>Month</key><integer>3</integer><key>Hour</key><integer>6</integer><key>Minute</key><integer>0</integer></dict>
+    <dict><key>Month</key><integer>4</integer><key>Hour</key><integer>6</integer><key>Minute</key><integer>0</integer></dict>
+    <dict><key>Month</key><integer>5</integer><key>Hour</key><integer>6</integer><key>Minute</key><integer>0</integer></dict>
+    <dict><key>Month</key><integer>6</integer><key>Hour</key><integer>6</integer><key>Minute</key><integer>0</integer></dict>
+  </array>
+
+  <!-- The script writes its own log; these catch anything that escapes it. -->
+  <key>StandardOutPath</key>
+  <string>/Users/bradybrown/Library/Logs/nba-nightly.launchd.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/bradybrown/Library/Logs/nba-nightly.launchd.log</string>
+
+  <key>ProcessType</key>
+  <string>Background</string>
+</dict>
+</plist>

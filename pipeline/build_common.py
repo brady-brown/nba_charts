@@ -39,7 +39,7 @@ CACHE_DIR    = PROJECT_ROOT / "cache"
 # dropdown and decides which season _headers treats as "live" (the rest are frozen
 # and cached forever). Add to this list as caches are built; everything downstream
 # keys off it, so extending history is a one-line edit.
-DEFAULT_SEASONS = ["2025-26", "2024-25", "2023-24", "2022-23", "2021-22", "2020-21", "2019-20", "2018-19", "2017-18", "2016-17",
+DEFAULT_SEASONS = ["2026-27", "2025-26", "2024-25", "2023-24", "2022-23", "2021-22", "2020-21", "2019-20", "2018-19", "2017-18", "2016-17",
                    "2015-16", "2014-15", "2013-14", "2012-13", "2011-12", "2010-11", "2009-10", "2008-09", "2007-08", "2006-07", "2005-06", "2004-05",
                    "2003-04", "2002-03", "2001-02", "2000-01", "1999-00", "1998-99", "1997-98", "1996-97"]
 

@@ -1,43 +1,79 @@
 #!/usr/bin/env bash
-# run_nightly.sh — what cron actually calls.
+# run_nightly.sh — what the LaunchAgent calls (see com.bradybrown.nba-nightly.plist).
 #
-# Rebuilds the site from fresh nba_api data and pushes only if something changed.
-# Cloudflare Pages (GitHub backend) deploys on push, so "no new games" must produce no
-# commit — nightly.py guarantees that by stamping builds with the latest game
-# date rather than wall-clock time, making a quiet night byte-identical.
+# Runs from this Mac because stats.nba.com doesn't answer GitHub-hosted runners.
+# Rebuilds the live season from fresh nba_api data and pushes only if something
+# changed. Cloudflare deploys on push, so "no new games" must produce no commit —
+# nightly.py guarantees that by stamping builds with the latest game date rather
+# than wall-clock time, making a quiet night byte-identical.
 #
-# Cron (2AM CT, after west-coast games settle):
-#   0 2 * * *  /Users/bradybrown/Documents/projects/nba_api/nba_charts/pipeline/run_nightly.sh >> /tmp/nba_nightly.log 2>&1
+#   pipeline/run_nightly.sh              # live season
+#   pipeline/run_nightly.sh 2025-26      # a named one
 
 set -uo pipefail
 
-REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-SITE_DATA="nba_charts/site/data"
-SITE_HEADERS="nba_charts/site/_headers"
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PYTHON="$REPO/../nba_api/.venv/bin/python"
+LOG="$HOME/Library/Logs/nba-nightly.log"
+LOCK="/tmp/nba-nightly.lock"
 
-cd "$REPO" || exit 1
-echo "=== nightly $(date -u +%Y-%m-%dT%H:%M:%SZ) ==="
+# NBA seasons start in October; Oct 2026 and Jan 2027 are both "2026-27".
+year=$(date +%Y); month=$((10#$(date +%m)))
+[ "$month" -ge 10 ] && start=$year || start=$((year - 1))
+SEASON="${1:-$start-$(printf %02d $(((start + 1) % 100)))}"
 
-# shellcheck disable=SC1091
-source .venv/bin/activate 2>/dev/null || { echo "no venv"; exit 1; }
-
-if ! python3 nba_charts/pipeline/nightly.py "$@"; then
-  echo "build failed — leaving the previous night's JSON in place"
-  exit 1
+if [ -f "$LOG" ] && [ "$(wc -l < "$LOG")" -gt 4000 ]; then
+  tail -n 2000 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"
 fi
+exec >> "$LOG" 2>&1
+
+say() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"; }
+fail() {
+  say "FAILED: $1"
+  osascript -e "display notification \"$1\" with title \"NBA nightly failed\"" 2>/dev/null || true
+  exit 1
+}
+
+# Keep an overlapping run out rather than queueing it; it would race on the push.
+if ! mkdir "$LOCK" 2>/dev/null; then
+  say "another run holds $LOCK — skipping"
+  exit 0
+fi
+trap 'rmdir "$LOCK"' EXIT
+
+# The active gh login can't write to this repo, so push as its owner explicitly.
+as_owner() {
+  git -c credential.helper= -c credential.https://github.com.helper= \
+      -c 'credential.helper=!f() { echo username=brady-brown; echo "password=$(gh auth token -u brady-brown)"; }; f' "$@"
+}
+
+say "=== nightly start ($SEASON) ==="
+cd "$REPO" || fail "no repo at $REPO"
+[ -x "$PYTHON" ] || fail "no venv at $PYTHON"
+
+"$PYTHON" -u pipeline/nightly.py --season "$SEASON" || fail "build failed, see $LOG"
 
 # Only the generated site output is ever committed; caches stay local.
-git add -- "$SITE_DATA" "$SITE_HEADERS" || exit 1
-if git diff --cached --quiet -- "$SITE_DATA" "$SITE_HEADERS"; then
-  echo "no data changes — nothing to deploy"
+SITE_OUTPUT=("site/data/$SEASON" site/data/seasons.json site/_headers)
+git add -- "${SITE_OUTPUT[@]}" || fail "git add failed"
+if git diff --cached --quiet -- "${SITE_OUTPUT[@]}"; then
+  say "no data changes — nothing to deploy"
+else
+  STAMP=$("$PYTHON" -c "import json;print(json.load(open('site/data/$SEASON/team-stats.json'))['meta']['built_at'])" 2>/dev/null || date -u +%F)
+  git commit -q -m "Nightly data rebuild (games through ${STAMP})" -- "${SITE_OUTPUT[@]}" || fail "commit failed"
+fi
+
+# A commit from a night whose push failed also goes out here.
+git fetch -q origin main 2>/dev/null || true
+if [ -z "$(git log --oneline origin/main..HEAD 2>/dev/null)" ]; then
+  say "nothing to push"
+  say "=== nightly done ==="
   exit 0
 fi
 
-STAMP=$(python3 -c "import json;print(json.load(open('$SITE_DATA/2025-26/team-stats.json'))['meta']['built_at'])" 2>/dev/null || date -u +%F)
-git commit -m "Nightly data rebuild (games through ${STAMP})" || exit 1
-
-# Remote may have moved (a manual push, another run). Rebase our commit on top;
-# the data is regenerate-everything, so a rebase can't lose anything meaningful.
-git pull --rebase --autostash origin main || { echo "pull failed"; exit 1; }
-git push origin main || { echo "push failed"; exit 1; }
-echo "pushed — Cloudflare Pages will deploy"
+# The data is regenerate-everything, so a rebase can't lose anything meaningful.
+git pull -q --rebase --autostash origin main || fail "pull failed"
+as_owner push -q origin main || fail "push failed"
+say "pushed — Cloudflare will deploy"
+say "=== nightly done ==="

@@ -30,7 +30,7 @@ nba_rapm.py          RAPM ridge + on/off + the garbage-time filter
 nba_lineup.py        stint restacker (_flat_stints, WOWY)
 cache/               ~90MB .pkl feeds + RAPM fits — gitignored, rebuildable
 stint_cache/         ~1.7GB per-game PBP — gitignored, rebuildable
-.github/workflows/   nightly build (7 AM UTC) — also runnable via cron locally
+.github/workflows/   disabled nightly (runners cannot reach stats.nba.com; see run_nightly.sh)
 ```
 
 ## pipeline/ — what each module owns
@@ -110,10 +110,11 @@ python pipeline/verify_onoff.py               # sanity-check on/off vs nba.com
 python -m http.server 8000 --directory site   # preview
 ```
 
-`pipeline/run_nightly.sh` is what cron calls locally (build → commit → rebase → push).
-The GitHub Actions workflow does the same thing on a runner, restoring
-`stint_cache/` from cache since `nba_api` serves PBP one game at a time and a
-cold runner would re-pull ~1,230 games.
+`pipeline/run_nightly.sh` is the nightly: a LaunchAgent on the MacBook runs it at
+06:00, October through June (build → commit → rebase → push), for the live season
+only. See `pipeline/com.bradybrown.nba-nightly.plist`. The GitHub Actions workflow is
+disabled because stats.nba.com doesn't answer GitHub-hosted runners: it never
+succeeded and used up the private-repo minutes quota every month.
 
 ## Current state (as of 2026-07-30, uncommitted)
 
