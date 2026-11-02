@@ -202,10 +202,12 @@ const PlayerCard = (function () {
     _pool = pools(season, scope, Object.values(players));
 
     if (!p) {
-      // He didn't qualify for this scope's stats (min GP/MPG) — still show who he is.
+      // He didn't qualify for this scope's stats (min GP/MPG) — still show who he
+      // is, and his shots when the caller knows his team (they have no minimum).
       document.getElementById("pcx-nm").textContent = opts.name ?? playerId;
-      document.getElementById("pcx-note").textContent =
-        "No qualifying stats for this player in this scope.";
+      const msg = "No qualifying stats for this player in this scope.";
+      if (opts.teamName) await renderShots(season, scope, playerId, opts.name, opts.teamName, msg);
+      else document.getElementById("pcx-note").textContent = msg;
       return;
     }
 
@@ -235,22 +237,29 @@ const PlayerCard = (function () {
       + row("TRB%", n1(p.trbp), "trbp", p.trbp) + row("AST%", n1(p.astp), "astp", p.astp)
       + row("STL%", n1(p.stlp), "stlp", p.stlp) + row("BLK%", n1(p.blkp), "blkp", p.blkp);
 
-    // ── Shot charts ──────────────────────────────────────────────────────
+    await renderShots(season, scope, playerId, p.n, p.t);
+  }
+
+  // ── Shot charts ──────────────────────────────────────────────────────────
+  // msg stays in the note above the charts (e.g. why the stat tables are empty).
+  async function renderShots(season, scope, playerId, name, teamName, msg = "") {
     const note = document.getElementById("pcx-note");
-    const shots = await ensureShots(season, scope, p.t);
-    if (!shots) { note.textContent = "No shot data for this team/scope."; return; }
-    const zi = shots.player_zones?.[p.n];
-    const pi = shots.players.indexOf(p.n);
-    if (!zi || pi < 0) {
-      note.textContent = "Not enough shot attempts to chart (30+ needed).";
-      return;
-    }
+    const say = s => { note.textContent = [msg, s].filter(Boolean).join(" "); };
+    const shots = await ensureShots(season, scope, teamName);
+    if (!shots) { say("No shot data for this team/scope."); return; }
+    // Match by id first — names drift between feeds (Porziņģis vs Porzingis).
+    let pi = (shots.player_ids ?? []).indexOf(Number(playerId));
+    if (pi < 0 && name) pi = shots.players.indexOf(name);
+    if (pi < 0) { say("No shot attempts for this team/scope."); return; }
+    // Precomputed for 30+ FGA players; below that, classify the raw shots here.
+    const zi = shots.player_zones?.[shots.players[pi]]
+      ?? ZoneChart.computeZones(shots.shots, (_g, q) => q === pi);
 
     const idx = IDX[`${season}|${scope}`];
     const made = zi.reduce((s, z) => s + z[1], 0), att = zi.reduce((s, z) => s + z[2], 0);
     document.getElementById("pcx-zt").textContent =
       `Zone efficiency — ${made}/${att} FG (${(made / att * 100).toFixed(1)}%)`;
-    note.textContent = "";
+    say("");
     document.getElementById("pcx-dens-note").textContent = "";
     document.getElementById("pcx-cg").style.display = "";
 

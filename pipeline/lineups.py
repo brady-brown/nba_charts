@@ -55,6 +55,21 @@ MIN_STINT_POSS = 0.5
 # per-100 ratings meaningless; thresholds scale with how many games the scope has.
 MIN_POSS_FULL = {1: 500, 2: 400, 3: 300, 4: 200, 5: 100}   # 82-game scopes
 MIN_POSS_SHORT = {1: 100, 2: 75, 3: 50, 4: 40, 5: 25}      # playoffs
+# Games (most-played team) a scope needs before those thresholds apply in full.
+# Every finished season and playoff run clears it (a finalist plays 16+), so
+# scaling only bites in the opening weeks — where a 500-possession cut on a
+# 2-game sample would publish nothing at all.
+FULL_THRESH_GAMES = 16
+
+
+def scaled_min_poss(base: dict, stints_df: pd.DataFrame) -> dict:
+    """`base` shrunk in proportion to games played, floored at 1 possession."""
+    games = pd.concat([
+        stints_df[["game_id", side]].set_axis(["game_id", "team_id"], axis=1)
+        for side in ("home_team_id", "away_team_id")]).drop_duplicates()
+    max_gp = games.groupby("team_id").size().max()
+    scale = min(1.0, max_gp / FULL_THRESH_GAMES) if pd.notna(max_gp) else 1.0
+    return {k: max(1, round(v * scale)) for k, v in base.items()}
 
 
 def _label(pids, name_lookup) -> str:

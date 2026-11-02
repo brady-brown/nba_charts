@@ -249,7 +249,7 @@ def build_lineups(season_key: str, team_map: dict, *, refresh: bool = False):
     import pandas as _pd
 
     from ingest import load_stints
-    from lineups import MIN_POSS_FULL, MIN_POSS_SHORT, compute_combo_stats
+    from lineups import MIN_POSS_FULL, MIN_POSS_SHORT, compute_combo_stats, scaled_min_poss
 
     # Load each season_type's stints once, then compose scopes from them.
     per_type: dict[str, tuple] = {}
@@ -269,8 +269,9 @@ def build_lineups(season_key: str, team_map: dict, *, refresh: bool = False):
             continue
         stints = _pd.concat([p[0] for p in parts], ignore_index=True)
         names = {k: v for p in parts for k, v in p[1].items()}
-        thresh = MIN_POSS_SHORT if scope == "playoffs" else MIN_POSS_FULL
-        print(f"  lineups ({scope}): {len(stints):,} stints")
+        thresh = scaled_min_poss(MIN_POSS_SHORT if scope == "playoffs" else MIN_POSS_FULL,
+                                 stints)
+        print(f"  lineups ({scope}): {len(stints):,} stints, min poss {thresh}")
         by_scope[scope] = compute_combo_stats(stints, names, min_poss=thresh)
         all_names.update(names)
 

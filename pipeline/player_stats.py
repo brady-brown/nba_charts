@@ -150,6 +150,11 @@ def compute_player_stats(feeds_by_type: list[dict], team_map: dict,
                         columns={"AGE": "_AGE"})
     df = df.merge(bio_cols, on="PLAYER_ID", how="left")
 
+    # Opening week: nobody has min_gp games yet, so a fixed cut would empty the
+    # whole table. Scale it to half the most games anyone has played — this only
+    # bites below 10 GP, so every completed season/playoff run is unaffected.
+    max_gp = df["GP"].max()
+    min_gp = min(min_gp, max(1, int(max_gp) // 2 if pd.notna(max_gp) else 1))
     df = df[df["GP"] >= min_gp].copy()
     df["_mpg"] = df["MIN"] / df["GP"]
     df = df[df["_mpg"] >= min_mpg]

@@ -184,16 +184,18 @@ async function loadTeam(slug) {
   }
   const d = TEAM_CACHE[key];
 
-  // Only players with a published zone chart (>= 30 FGA) are selectable.
+  // Every player who took a shot is selectable — the ones under the pipeline's
+  // MIN_PLAYER_FGA get their zone chart computed from the raw shots in render().
   const pSel = document.getElementById("player-sel");
   const prev = curPlayer;
   pSel.innerHTML = `<option value="">Whole team</option>`;
-  Object.keys(d?.player_zones ?? {}).sort().forEach(n => {
+  const players = [...(d?.players ?? [])].sort();
+  players.forEach(n => {
     const o = document.createElement("option");
     o.value = o.textContent = n;
     pSel.appendChild(o);
   });
-  curPlayer = (d?.player_zones && prev in d.player_zones) ? prev : "";
+  curPlayer = players.includes(prev) ? prev : "";
   pSel.value = curPlayer;
 
   render();
@@ -215,8 +217,11 @@ function render() {
     : `<div><div class="nm">${d.team}</div>
        <div class="meta">${d.gp} games · ${scopeLabel}</div></div>`;
 
-  // Zone chart — precomputed server-side for the default views, so no client math.
-  const zoneData = curPlayer ? d.player_zones[curPlayer] : d.team_zones;
+  // Zone chart — precomputed server-side for the team and 30+ FGA players;
+  // anyone below that is classified here from the flat shot array.
+  const pi = d.players.indexOf(curPlayer);
+  const zoneData = !curPlayer ? d.team_zones
+    : d.player_zones[curPlayer] ?? ZoneChart.computeZones(d.shots, (_g, p) => p === pi);
   const att = zoneData.reduce((s, z) => s + z[2], 0);
   const made = zoneData.reduce((s, z) => s + z[1], 0);
   document.getElementById("zone-sub").textContent =
