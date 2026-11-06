@@ -30,7 +30,7 @@ nba_rapm.py          RAPM ridge + on/off + the garbage-time filter
 nba_lineup.py        stint restacker (_flat_stints, WOWY)
 cache/               ~90MB .pkl feeds + RAPM fits — gitignored, rebuildable
 stint_cache/         ~1.7GB per-game PBP — gitignored, rebuildable
-.github/workflows/   disabled nightly (runners cannot reach stats.nba.com; see run_nightly.sh)
+.github/workflows/   the nightly — runs on a self-hosted runner on the MacBook (see Running it)
 ```
 
 ## pipeline/ — what each module owns
@@ -110,14 +110,23 @@ python pipeline/verify_onoff.py               # sanity-check on/off vs nba.com
 python -m http.server 8000 --directory site   # preview
 ```
 
-`pipeline/run_nightly.sh` is the nightly: a LaunchAgent on the MacBook runs it at
-06:00, October through June (build → commit → rebase → push), for the live season
-only, from a separate clone at `~/nba-nightly/nba_charts` with its own `.venv` and
-caches, because macOS won't let a LaunchAgent read `~/Documents`. So push pipeline
-changes to `main` for the nightly to pick them up. See
-`pipeline/com.bradybrown.nba-nightly.plist`. The GitHub Actions workflow is
-disabled because stats.nba.com doesn't answer GitHub-hosted runners: it never
-succeeded and used up the private-repo minutes quota every month.
+`pipeline/run_nightly.sh` is the nightly (build → commit → rebase → push), for the
+live season only. `.github/workflows/nightly-build.yml` runs it October through
+June on a **self-hosted runner on the MacBook** (`~/actions-runner-nba`, labels
+`self-hosted, nba`), twice a day, plus a manual "Run workflow" button that takes a
+season. The job doesn't check out the repo: it drives a long-lived clone at
+`~/nba-nightly/nba_charts`, which has its own `.venv` and the ~1.8GB of caches, and
+lives outside `~/Documents` because macOS won't let launchd services read that
+folder. So push pipeline changes to `main` for the nightly to pick them up. If the
+Mac is asleep at the scheduled time, GitHub queues the job (for up to 24h) until
+the runner wakes.
+
+Two things that don't work, so don't go back to them: GitHub-hosted runners
+(stats.nba.com doesn't answer them, and the old hosted workflow used up the
+private-repo minutes quota every month), and launchd on its own, which skips any
+06:00 run the laptop sleeps through (Nov 3–6 2026 never ran).
+`pipeline/com.bradybrown.nba-nightly.plist` is that old LaunchAgent, now disabled
+and kept as a fallback (`launchctl enable gui/$UID/com.bradybrown.nba-nightly`).
 
 ## Current state (as of 2026-07-30, uncommitted)
 

@@ -1,96 +1,75 @@
+# Nightly rebuild of the live season, run on the MacBook through a self-hosted
+# runner (labels: self-hosted, nba; installed at ~/actions-runner-nba).
+#
+# Why self-hosted: stats.nba.com doesn't answer GitHub-hosted runners — the
+# wnba repo's probe-api.yml measured TIMEOUT/RESET from their IPs — so the
+# fetch has to come from a home connection. Jobs on your own runner cost no
+# Actions minutes, even in this private repo.
+#
+# Why there's no checkout: the build needs ~1.8GB of gitignored caches
+# (cache/, stint_cache/) and its own .venv. Those live in a long-lived clone at
+# ~/nba-nightly/nba_charts (outside ~/Documents, which launchd services can't
+# read), and this job drives that clone with pipeline/run_nightly.sh, the same
+# script you can run by hand. The script pulls, builds, commits only
+# site/data/{season} + seasons.json + _headers, and pushes; Cloudflare Pages
+# deploys on the push.
+#
+# Mac asleep at the scheduled time? GitHub queues the job (for up to 24h) and
+# the runner picks it up when the Mac wakes.
 name: Nightly Site Build
 
 on:
   schedule:
-    - cron: "0 7 * * *"   # 2 AM CT (7 AM UTC) — after west-coast games settle
-  workflow_dispatch:       # manual trigger from the GitHub UI
-  # NOTE: no `push` trigger on purpose. A full build is long and firing it on
-  # every commit burns the Actions minutes quota. Nightly + manual is plenty for
-  # data that only changes when games are played.
+    # Oct–Jun only. 11:23 UTC = 05:23 CST / 06:23 CDT, hours after the last
+    # west-coast final. GitHub starts scheduled runs late and occasionally drops
+    # one, so a second run in the early afternoon; a quiet night rebuilds
+    # byte-identical JSON, so it commits nothing if the morning caught up.
+    - cron: "23 11 * 1-6,10-12 *"
+    - cron: "23 19 * 1-6,10-12 *"
+  workflow_dispatch:
+    inputs:
+      season:
+        description: "Season to rebuild, e.g. 2025-26 (blank = live season)"
+        required: false
+        type: string
 
-# Never run two builds at once — they'd both try to push site/data. Let an
-# in-progress run finish rather than cancelling it.
+permissions:
+  contents: write     # push the rebuilt data
+
+# Never two builds at once — they share one clone and would race on the push.
 concurrency:
   group: nightly-site-build
   cancel-in-progress: false
 
 jobs:
   build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 90     # RAPM ridge over ~38k stints is the long pole
+    runs-on: [self-hosted, nba]
+    timeout-minutes: 75     # a full night is ~15 min; RAPM is the long pole
 
-    permissions:
-      contents: write
+    env:
+      NIGHTLY_GIT_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      SEASON_INPUT: ${{ inputs.season }}
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-          cache: pip
-
-      - name: Install dependencies
-        run: pip install -r requirements.txt
-
-      # ── The play-by-play cache ───────────────────────────────────────────
-      # nba_api serves play-by-play ONE GAME AT A TIME, so a cold runner would
-      # re-pull ~1,230 games (hours). stint_cache/ holds those responses, keyed
-      # per game, which makes the nightly incremental: only tonight's games hit
-      # the API. The rolling key saves a fresh cache each night and restores the
-      # newest prior one; nightly runs keep it from being evicted (7-day idle).
-      - name: Restore play-by-play cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            stint_cache
-            cache
-          key: nba-pbp-${{ github.run_id }}
-          restore-keys: |
-            nba-pbp-
-
-      # ── Build ────────────────────────────────────────────────────────────
-      # nightly.py does all three phases: ingest (the only network step),
-      # recompute RAPM, then export site/data/**.
-      - name: Nightly build
-        run: python -u pipeline/nightly.py
-
-      # ── Commit & push → triggers the Cloudflare Pages deploy ─────────────
-      - name: Commit updated site/data
+      # run_nightly.sh pulls too, but bash keeps executing the copy it started
+      # with — so pull first, and tonight's run uses the script on main.
+      - name: Update the nightly clone
         run: |
-          git config user.name  "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git -C "$HOME/nba-nightly/nba_charts" \
+              -c credential.helper= -c credential.https://github.com.helper= \
+              -c 'credential.helper=!f() { echo username=x-access-token; echo "password=$NIGHTLY_GIT_TOKEN"; }; f' \
+              pull -q --rebase --autostash origin main
 
-          # Bail early when the build produced nothing new. The build stamp is
-          # the latest game date, so a night with no games is byte-identical.
-          git add site/data/ site/_headers
-          if git diff --cached --quiet; then
-            echo "No changes to commit."
-            exit 0
-          fi
+      # caffeinate -i keeps the Mac from idle-sleeping mid-build (closing the
+      # lid still sleeps it).
+      - name: Build and push
+        run: caffeinate -i "$HOME/nba-nightly/nba_charts/pipeline/run_nightly.sh" ${SEASON_INPUT:+"$SEASON_INPUT"}
 
-          # site/data is fully regenerated each run, so our freshly-built copy is
-          # always the desired final state. Rather than rebase/merge (which would
-          # conflict on every regenerated JSON vs. an overlapping run), re-point
-          # onto the latest remote and lay our files down as one new commit on
-          # top. No replay, so nothing can conflict.
-          for i in 1 2 3 4 5; do
-            git fetch origin main
-            git reset --soft origin/main      # newest remote tree; keep files staged
-            git add site/data/ site/_headers
-            if git diff --cached --quiet; then
-              echo "Remote already up to date — nothing to push."
-              exit 0
-            fi
-            git commit -m "chore: nightly site rebuild [skip ci]"
-            if git push origin HEAD:main; then
-              echo "Pushed on attempt $i."
-              exit 0
-            fi
-            echo "Push attempt $i failed (remote moved); resyncing…"
-            sleep 3
-          done
-          echo "Failed to push after 5 attempts." >&2
-          exit 1
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### NBA nightly"
+            echo
+            echo "Latest commit on the nightly clone: \`$(git -C "$HOME/nba-nightly/nba_charts" log -1 --format='%h %s')\`"
+          } >> "$GITHUB_STEP_SUMMARY"

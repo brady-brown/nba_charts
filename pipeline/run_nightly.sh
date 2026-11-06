@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# run_nightly.sh — what the LaunchAgent calls (see com.bradybrown.nba-nightly.plist).
+# run_nightly.sh — what .github/workflows/nightly-build.yml calls on the MacBook's
+# self-hosted runner. Also runnable by hand, and by the old LaunchAgent
+# (com.bradybrown.nba-nightly.plist), which is kept as a disabled fallback.
 #
 # Runs from this Mac because stats.nba.com doesn't answer GitHub-hosted runners.
 # It lives in its own clone at ~/nba-nightly/nba_charts, because macOS won't let a
@@ -28,7 +30,12 @@ SEASON="${1:-$start-$(printf %02d $(((start + 1) % 100)))}"
 if [ -f "$LOG" ] && [ "$(wc -l < "$LOG")" -gt 4000 ]; then
   tail -n 2000 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"
 fi
-exec >> "$LOG" 2>&1
+# Under Actions the output also has to reach the run log, not just the file.
+if [ -n "${GITHUB_ACTIONS:-}" ]; then
+  exec > >(tee -a "$LOG") 2>&1
+else
+  exec >> "$LOG" 2>&1
+fi
 
 say() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"; }
 fail() {
@@ -38,16 +45,33 @@ fail() {
 }
 
 # Keep an overlapping run out rather than queueing it; it would race on the push.
+# The lock records its owner's pid, so a run that was killed outright (a
+# cancelled job, a dead battery) can't leave a lock that blocks every night after.
 if ! mkdir "$LOCK" 2>/dev/null; then
-  say "another run holds $LOCK — skipping"
-  exit 0
+  holder=$(cat "$LOCK/pid" 2>/dev/null)
+  if [ -n "$holder" ] && kill -0 "$holder" 2>/dev/null; then
+    say "run $holder holds $LOCK — skipping"
+    exit 0
+  fi
+  say "clearing stale lock left by pid ${holder:-unknown}"
+  rm -rf "$LOCK"
+  mkdir "$LOCK" || fail "cannot take $LOCK"
 fi
-trap 'rmdir "$LOCK"' EXIT
+echo $$ > "$LOCK/pid"
+trap 'rm -rf "$LOCK"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
-# The active gh login can't see this private repo, so git talks to GitHub as its owner.
+# Under Actions, push with the job's GITHUB_TOKEN (the workflow passes it in as
+# NIGHTLY_GIT_TOKEN). By hand, the active gh login can't see this private repo,
+# so git talks to GitHub as its owner.
+if [ -n "${NIGHTLY_GIT_TOKEN:-}" ]; then
+  GIT_CRED='credential.helper=!f() { echo username=x-access-token; echo "password=$NIGHTLY_GIT_TOKEN"; }; f'
+else
+  GIT_CRED='credential.helper=!f() { echo username=brady-brown; echo "password=$(gh auth token -u brady-brown)"; }; f'
+fi
 as_owner() {
-  git -c credential.helper= -c credential.https://github.com.helper= \
-      -c 'credential.helper=!f() { echo username=brady-brown; echo "password=$(gh auth token -u brady-brown)"; }; f' "$@"
+  git -c credential.helper= -c credential.https://github.com.helper= -c "$GIT_CRED" "$@"
 }
 
 say "=== nightly start ($SEASON) ==="
