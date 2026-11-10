@@ -11,7 +11,10 @@ too, or the coloured wedge will stop matching the number inside it.
 
 COORDINATES (nba_api shotchartdetail)
 -------------------------------------
-    LOC_X : lateral, tenths of a foot, hoop at 0, positive = viewer's right
+    LOC_X : lateral, tenths of a foot, hoop at 0, positive = the SHOOTER's
+            right as they face the basket (nba.com labels x>0 "Right Side(R)";
+            Kawhi's 2019 G7 right-baseline winner is x=+149). The site draws
+            the hoop at the bottom, so its renderers negate x to compensate.
     LOC_Y : toward halfcourt, tenths of a foot, hoop at 0 (slightly negative
             behind the baseline)
 

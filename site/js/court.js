@@ -120,6 +120,11 @@ const Court = (function () {
     if (!xs.length) { el.innerHTML = ""; return false; }
     let Plotly;
     try { Plotly = await ensurePlotly(); } catch { return false; }
+    // +LOC_X is the SHOOTER's right (nba.com tags x>0 "Right Side"), but the
+    // hoop is drawn at the bottom, where the shooter's right is screen-left.
+    // Mirror here, at draw time only; xyFor keeps returning nba.com's coords.
+    // The court lines are symmetric, so they need no flip.
+    xs = xs.map(x => -x);
     const zmax = densityCeiling(xs, ys);
     Plotly.react(el, [
       // Plotly's built-in YlOrRd runs dark-red -> pale-yellow as z goes 0 -> 1,

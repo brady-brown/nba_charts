@@ -99,13 +99,18 @@ const ZoneChart = (function () {
   const NS = "http://www.w3.org/2000/svg";
   const Y_MIN = -58, Y_MAX = 285, PAD = 10;   // Y_MAX clears the 23.75ft NBA arc
   const VB_W = 500 + 2 * PAD, VB_H = (Y_MAX - Y_MIN) + 2 * PAD;
-  const cx = x => x + 250 + PAD, cy = y => (Y_MAX - y) + PAD;
+  // +LOC_X is the SHOOTER's right (nba.com tags x>0 "Right Side"). We draw the
+  // hoop at the bottom, so the shooter faces down the screen and their right is
+  // screen-left: x has to be negated, or every chart comes out mirrored.
+  const cx = x => 250 - x + PAD, cy = y => (Y_MAX - y) + PAD;
   const pt = (x, y) => `${cx(x).toFixed(2)},${cy(y).toFixed(2)}`;
   const R_RA = 40, R_CLOSE = 110, R_3 = 237.5, CORNER = 220, Y_BASE = -52.5;
   const Y_MEET = Math.sqrt(R_3 * R_3 - CORNER * CORNER);
   const polar = (r, d) => [r * Math.cos(d * Math.PI / 180), r * Math.sin(d * Math.PI / 180)];
   const arc = (r, a1, a2) => {
-    const sweep = a2 > a1 ? 0 : 1, large = Math.abs(a2 - a1) > 180 ? 1 : 0;
+    // cx mirrors x and cy mirrors y, so an angle-increasing (CCW) arc in court
+    // coords is drawn clockwise on screen: SVG sweep-flag 1.
+    const sweep = a2 > a1 ? 1 : 0, large = Math.abs(a2 - a1) > 180 ? 1 : 0;
     const x2 = r * Math.cos(a2 * Math.PI / 180), y2 = r * Math.sin(a2 * Math.PI / 180);
     return `A${r.toFixed(2)},${r.toFixed(2)} 0 ${large},${sweep} ${pt(x2, y2)}`;
   };
@@ -148,7 +153,7 @@ const ZoneChart = (function () {
       `<line x1="${cx(250)}" y1="${cy(Y_BASE)}" x2="${cx(250)}" y2="${cy(Y_MAX - 4)}" stroke="${s}" stroke-width="${w}"/>`,
       `<line x1="${cx(-CORNER)}" y1="${cy(Y_BASE)}" x2="${cx(-CORNER)}" y2="${cy(Y_MEET)}" stroke="${s}" stroke-width="${w}"/>`,
       `<line x1="${cx(CORNER)}" y1="${cy(Y_BASE)}" x2="${cx(CORNER)}" y2="${cy(Y_MEET)}" stroke="${s}" stroke-width="${w}"/>`,
-      `<path d="M${cx(a[0]).toFixed(2)},${cy(a[1]).toFixed(2)} A${R_3},${R_3} 0 0,0 ${cx(b[0]).toFixed(2)},${cy(b[1]).toFixed(2)}" stroke="${s}" stroke-width="${w}" fill="none"/>`,
+      `<path d="M${cx(a[0]).toFixed(2)},${cy(a[1]).toFixed(2)} A${R_3},${R_3} 0 0,1 ${cx(b[0]).toFixed(2)},${cy(b[1]).toFixed(2)}" stroke="${s}" stroke-width="${w}" fill="none"/>`,
     ].join("");
   }
 
