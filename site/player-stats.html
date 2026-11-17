@@ -291,8 +291,6 @@ const isPctOp = op => op === "pge" || op === "ple";
 // stats are excluded — a GP percentile is meaningless.
 const LOWER_BETTER = new Set(["tpg", "tovp", "drtg"]);
 const PCT_EXCLUDE  = new Set(["gp", "mpg", "poss"]);
-const PCT_MIN_GP = 15, PCT_MIN_MPG = 12;   // a real sample, not a 3-game cameo
-const pctQualified = r => (r.gp ?? 0) >= PCT_MIN_GP && (r.mpg ?? 0) >= PCT_MIN_MPG;
 const POOLS = {};                          // `${season}|${scope}` -> pools
 let curDisplay = "val";
 
@@ -305,7 +303,7 @@ function pctKeys() {
 }
 function ensurePools() {
   const key = `${SEASON}|${curScope}`;
-  if (!POOLS[key]) POOLS[key] = Percentile.buildPools(allRows, pctKeys(), pctQualified);
+  if (!POOLS[key]) POOLS[key] = Percentile.buildPools(allRows, pctKeys(), Percentile.playerQualifier(allRows));
   return POOLS[key];
 }
 const pctFor = (key, val) =>

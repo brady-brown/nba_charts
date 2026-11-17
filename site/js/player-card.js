@@ -131,15 +131,13 @@ const PlayerCard = (function () {
   // Same pool rules as the Player Stats table so the card can't disagree with
   // the row you clicked: full scope, qualified players only.
   const LOWER_BETTER = new Set(["tpg", "tovp", "drtg"]);
-  const PCT_MIN_GP = 15, PCT_MIN_MPG = 12;
   const POOLS = {};
   function pools(season, scope, rows) {
     const key = `${season}|${scope}`;
     if (!POOLS[key] && typeof Percentile !== "undefined") {
       const keys = ["ppg","rpg","apg","spg","bpg","tpg","fgapg","fg3a",
                     "ts","efg","fg","fg3","ft","usg","trbp","astp","stlp","blkp"];
-      POOLS[key] = Percentile.buildPools(rows, keys,
-        r => (r.gp ?? 0) >= PCT_MIN_GP && (r.mpg ?? 0) >= PCT_MIN_MPG);
+      POOLS[key] = Percentile.buildPools(rows, keys, Percentile.playerQualifier(rows));
     }
     return POOLS[key] || {};
   }

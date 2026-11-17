@@ -11,6 +11,7 @@
 
      Percentile.buildPools(rows, keys, qualifies) → { key: ascending values }
      Percentile.rank(pool, val, higherBetter)     → 0–100 (100 = best) or null
+     Percentile.playerQualifier(rows)             → row => bool, THE player-pool gate
      Percentile.color(p)                          → { bg, fg }
      Percentile.label(p)                          → "94th"
 
@@ -59,7 +60,25 @@ const Percentile = (function () {
     const n = arr.length;
     const below = lowerBound(arr, val);
     const above = n - upperBound(arr, val);
-    return 100 * (higherBetter ? below : above) / (n - 1);
+    // (n - 1) makes a pool member span exactly 0–100. A value from OUTSIDE the
+    // pool (a non-qualifier, still badged) can beat every member: below = n,
+    // giving 100·n/(n-1) — "107th" with a 16-player pool. Clamp it to the ends.
+    const p = 100 * (higherBetter ? below : above) / (n - 1);
+    return Math.min(100, Math.max(0, p));
+  }
+
+  /* Who counts in a player percentile pool. Shared by Player Stats and the
+     player card so a badge can't disagree with the row you clicked.
+     15 GP / 12 MPG is "a real sample, not a 3-game cameo" — but a flat 15 GP
+     empties the pool early in a season (Nov 17 2026: teams at 12–15 GP, 16 of
+     349 players qualified), and short playoff runs never reach it. So the GP bar
+     is half the most games anyone in the scope has played, capped at 15. */
+  const PCT_MIN_GP = 15, PCT_MIN_MPG = 12, PCT_GP_FRAC = 0.5;
+  function playerQualifier(rows) {
+    let maxGp = 0;
+    for (const r of (rows || [])) maxGp = Math.max(maxGp, r.gp ?? 0);
+    const minGp = Math.min(PCT_MIN_GP, Math.ceil(PCT_GP_FRAC * maxGp));
+    return r => (r.gp ?? 0) >= minGp && (r.mpg ?? 0) >= PCT_MIN_MPG;
   }
 
   /** Diverging tint: red (0) → transparent (50) → green (100).
@@ -86,5 +105,5 @@ const Percentile = (function () {
     return `${n}${SUF(n)}`;
   }
 
-  return { buildPools, rank, color, label };
+  return { buildPools, rank, color, label, playerQualifier };
 })();
