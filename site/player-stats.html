@@ -200,6 +200,10 @@ const TOOLTIPS = {
   rapm_bp: "Box-prior RAPM: shrunk toward a box-score expectation rather than toward zero — steadier in small samples.",
   onoff: "On minus Off: how much better the team's raw net rating is with the player on the floor.",
   poss:  "Possessions on the floor (regular season). RAPM is unstable in small samples.",
+  rim_pts: "Rim protection: change in opponent rim points per 100 opponent shots with him on the floor, adjusted for teammates and opponents (a ridge, like RAPM). Combines Deter and Contest. Negative is better. Regular season only.",
+  rim_deter: "Change in the share of opponent shots taken at the rim (restricted area) with him on the floor, in percentage points. Negative is better.",
+  rim_contest: "Change in opponent FG% at the rim with him on the floor, in percentage points. Negative is better.",
+  rim_fga: "Opponent rim attempts faced while on the floor (regular season). The rim numbers are unstable in small samples.",
 };
 
 const IDENT = [
@@ -255,6 +259,10 @@ const GROUPS = {
     { key: "drapm_bp", label: "Def⁺",   dir: "desc", d: 2, signed: true },
     { key: "rapm_bp",  label: "Total⁺", dir: "desc", d: 2, signed: true, bold: true },
     { key: "onoff",    label: "On–Off", dir: "desc", d: 1, signed: true },
+    { key: "rim_pts",     label: "Rim Pts",   dir: "asc",  d: 2, signed: true, bold: true },
+    { key: "rim_deter",   label: "· Deter",   dir: "asc",  d: 2, signed: true },
+    { key: "rim_contest", label: "· Contest", dir: "asc",  d: 2, signed: true },
+    { key: "rim_fga",     label: "Rim FGA",   dir: "desc", d: 0 },
   ]},
 };
 
@@ -272,14 +280,17 @@ const STAT_FILTER_GROUPS = [
                 ["netrtg","Net Rtg"],["pie","PIE"]]],
   ["Impact",   [["rapm","RAPM"],["orapm","Off RAPM"],["drapm","Def RAPM"],
                 ["rapm_bp","RAPM+"],["onoff","On-Off"],["poss","Poss"],
-                ["resp","Resp%"],["resp_sc","Resp scored"],["resp_ast","Resp assisted"]]],
+                ["resp","Resp%"],["resp_sc","Resp scored"],["resp_ast","Resp assisted"],
+                ["rim_pts","Rim Pts"],["rim_deter","Rim Deter"],["rim_contest","Rim Contest"],
+                ["rim_fga","Rim FGA faced"]]],
 ];
 const STAT_LABEL = Object.fromEntries(
   STAT_FILTER_GROUPS.flatMap(([, o]) => o).map(([k, l]) => [k, l]));
 // Percent-typed keys are stored 0-1 but typed by humans as 0-100.
 const SF_PCT_KEYS = new Set(["fg","fg3","ft","efg","ts","par3","ftr"]);
 const SF_IMPACT_KEYS = new Set(["rapm","orapm","drapm","rapm_bp","onoff","poss",
-                                "resp","resp_sc","resp_ast"]);
+                                "resp","resp_sc","resp_ast",
+                                "rim_pts","rim_deter","rim_contest","rim_fga"]);
 const SF_OPTIONS_HTML = `<option value="">Stat…</option>` + STAT_FILTER_GROUPS.map(
   ([grp, opts]) => `<option disabled>── ${grp} ──</option>` +
     opts.map(([k, l]) => `<option value="${k}">${l}</option>`).join("")).join("");
@@ -289,8 +300,8 @@ const isPctOp = op => op === "pge" || op === "ple";
 // Pools are built from the FULL scope (not the filtered rows), so a percentile
 // means "vs every qualified player", stable as you filter. Counting/context
 // stats are excluded — a GP percentile is meaningless.
-const LOWER_BETTER = new Set(["tpg", "tovp", "drtg"]);
-const PCT_EXCLUDE  = new Set(["gp", "mpg", "poss"]);
+const LOWER_BETTER = new Set(["tpg", "tovp", "drtg", "rim_pts", "rim_deter", "rim_contest"]);
+const PCT_EXCLUDE  = new Set(["gp", "mpg", "poss", "rim_fga"]);
 const POOLS = {};                          // `${season}|${scope}` -> pools
 let curDisplay = "val";
 
@@ -397,7 +408,8 @@ async function ensureImpact() {
     const i = map[r.id];
     if (!i) return;
     ["poss","orapm","drapm","rapm","orapm_bp","drapm_bp","rapm_bp","non","noff","onoff",
-     "resp","resp_sc","resp_ast"].forEach(k => r[k] = i[k]);
+     "resp","resp_sc","resp_ast","rim_pts","rim_deter","rim_contest","rim_fga"]
+      .forEach(k => r[k] = i[k]);
   });
 }
 

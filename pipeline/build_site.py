@@ -148,27 +148,33 @@ def build_impact(season_key: str, team_map: dict, *, min_poss_emit: int = 100,
     except Exception as e:
         print(f"  [warn] points-resp skipped: {e}")
 
-    # ── Points Responsible ────────────────────────────────────────────────
-    # Rides in player-impact.json because it has the same constraint as RAPM:
-    # it's solved from regular-season stints. The Player Stats page surfaces it
-    # under Advanced and pulls this file in to do it.
+    # ── Rim APM ───────────────────────────────────────────────────────────
+    # Same stints and filters as RAPM, plus the regular-season shot feed.
+    # rim_pts / rim_deter / rim_contest are percentage points, negative =
+    # better; rim_fga is opponent rim attempts faced on the floor.
     try:
         from ingest import load_stints
-        from points_resp import compute_points_resp
-        stints, names = load_stints(season_key, "Regular Season")
-        if stints is not None and not stints.empty:
-            resp, cov = compute_points_resp(stints, names)
-            by_id = {r["id"]: r for r in resp}
+        from rim_apm import compute_season
+        stints, _ = load_stints(season_key, "Regular Season")
+        # Read the cache directly: ingest.load_shots re-pulls from nba_api when
+        # the file is missing, and export must stay offline.
+        shot_pkl = CACHE_DIR / f"shots_{season_key}_regular_season.pkl"
+        shots = pd.read_pickle(shot_pkl) if shot_pkl.exists() else None
+        if stints is not None and not stints.empty and shots is not None and not shots.empty:
+            rim = compute_season(stints, shots).set_index("PLAYER_ID")
+            n = 0
             for rec in records:
-                r = by_id.get(rec["id"])
-                if r:
-                    rec["resp"] = r["resp"]
-                    rec["resp_sc"] = r["scored_sh"]
-                    rec["resp_ast"] = r["ast_sh"]
-            print(f"    points-resp: {len(by_id)} players, "
-                  f"{cov['pct']}% of assists attributed")
+                if rec["id"] in rim.index:
+                    r = rim.loc[rec["id"]]
+                    rec["rim_pts"] = rnd(r["RIM_PTS"], 2)
+                    rec["rim_deter"] = rnd(r["RIM_DETER"], 2)
+                    rec["rim_contest"] = rnd(r["RIM_CONTEST"], 2)
+                    rec["rim_fga"] = int(r["OPP_RIM_FGA_ON"])
+                    n += 1
+            print(f"    rim-apm: {n} players (league rim share "
+                  f"{rim['LG_RIM_SHARE'].iloc[0]:.3f}, rim FG% {rim['LG_RIM_FG'].iloc[0]:.3f})")
     except Exception as e:
-        print(f"  [warn] points-resp skipped: {e}")
+        print(f"  [warn] rim-apm skipped: {e}")
 
     write_json({"players": records, "meta": _meta(season_key, n_players=len(records))},
                "player-impact.json", DATA_DIR / season_key)
